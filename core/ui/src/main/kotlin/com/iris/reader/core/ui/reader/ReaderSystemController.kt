@@ -1,4 +1,4 @@
-package com.iris.reader.engine.text.ui
+package com.iris.reader.core.ui.reader
 
 import android.app.Activity
 import android.content.Context
@@ -14,7 +14,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.platform.LocalContext
 import com.iris.reader.core.model.ScreenOrientationLock
-import com.iris.reader.engine.text.interaction.ReadingGestureZone
 
 val LocalVolumeKeyRegistrar = staticCompositionLocalOf<(((KeyEvent) -> Boolean)?) -> Unit> { {} }
 

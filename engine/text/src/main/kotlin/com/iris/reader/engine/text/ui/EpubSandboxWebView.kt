@@ -31,7 +31,7 @@ import com.iris.reader.engine.text.epub.EpubPathResolver
 import com.iris.reader.engine.text.epub.EpubResource
 import com.iris.reader.engine.text.epub.EpubRoute
 import com.iris.reader.engine.text.epub.EpubVirtualHostRouter
-import com.iris.reader.engine.text.interaction.PageTurnDirection
+import com.iris.reader.core.ui.reader.PageTurnDirection
 import kotlinx.coroutines.flow.Flow
 import java.io.ByteArrayInputStream
 import java.io.File

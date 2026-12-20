@@ -56,9 +56,9 @@ import com.iris.reader.core.model.WordTapEvent
 import com.iris.reader.core.ui.theme.IrisColorTokens
 import com.iris.reader.core.ui.theme.IrisMotionSpec
 import com.iris.reader.core.ui.theme.LocalEInkMode
-import com.iris.reader.engine.text.interaction.PageTurnDirection
-import com.iris.reader.engine.text.interaction.ReadingGestureZone
-import com.iris.reader.engine.text.interaction.TapZone
+import com.iris.reader.core.ui.reader.PageTurnDirection
+import com.iris.reader.core.ui.reader.ReadingGestureZone
+import com.iris.reader.core.ui.reader.TapZone
 import com.iris.reader.engine.text.interaction.WordExtractor
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.distinctUntilChanged

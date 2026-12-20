@@ -1,7 +1,7 @@
 package com.iris.reader.engine.text
 
-import com.iris.reader.engine.text.interaction.ReadingGestureZone
-import com.iris.reader.engine.text.interaction.TapZone
+import com.iris.reader.core.ui.reader.ReadingGestureZone
+import com.iris.reader.core.ui.reader.TapZone
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue

@@ -1,4 +1,4 @@
-package com.iris.reader.engine.text.interaction
+package com.iris.reader.core.ui.reader
 
 enum class TapZone {
     PREVIOUS_PAGE,

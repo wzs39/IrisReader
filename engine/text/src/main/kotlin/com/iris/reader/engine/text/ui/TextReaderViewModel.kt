@@ -20,7 +20,7 @@ import com.iris.reader.core.ui.theme.IrisColorTokens
 import com.iris.reader.engine.text.epub.EpubRenderStyle
 import com.iris.reader.engine.text.epub.EpubResource
 import com.iris.reader.engine.text.interaction.JumpBackStack
-import com.iris.reader.engine.text.interaction.PageTurnDirection
+import com.iris.reader.core.ui.reader.PageTurnDirection
 import com.iris.reader.engine.text.repository.BookTocEntry
 import com.iris.reader.engine.text.repository.ChapterRenderContent
 import com.iris.reader.engine.text.repository.OpenedTextBook

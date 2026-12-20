@@ -12,7 +12,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.iris.reader.core.datastore.UserPreferences
 import com.iris.reader.core.datastore.UserPreferencesRepository
 import com.iris.reader.core.ui.theme.IrisReaderTheme
-import com.iris.reader.engine.text.ui.LocalVolumeKeyRegistrar
+import com.iris.reader.core.ui.reader.LocalVolumeKeyRegistrar
 import com.iris.reader.ui.IrisReaderRoot
 import dagger.hilt.android.AndroidEntryPoint
 import javax.inject.Inject
