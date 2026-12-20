@@ -1,0 +1,277 @@
+package com.iris.reader.ui
+
+import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.CreateNewFolder
+import androidx.compose.material.icons.rounded.UploadFile
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.navigation.NavType
+import androidx.navigation.compose.NavHost
+import androidx.navigation.compose.composable
+import androidx.navigation.compose.rememberNavController
+import androidx.navigation.navArgument
+import com.iris.reader.core.datastore.UserPreferences
+import com.iris.reader.core.datastore.UserPreferencesRepository
+import com.iris.reader.core.model.BookFormat
+import com.iris.reader.core.ui.components.FloatingPillBottomBar
+import com.iris.reader.core.ui.components.IrisMainTab
+import com.iris.reader.core.ui.theme.LocalIrisTokens
+import com.iris.reader.core.ui.theme.bounceClickable
+import com.iris.reader.engine.text.ui.TextReaderScreen
+import com.iris.reader.engine.text.ui.TextReaderViewModel
+import com.iris.reader.feature.ai.AiPlaceholderScreen
+import com.iris.reader.feature.notes.NotesPlaceholderScreen
+import com.iris.reader.feature.shelf.ui.ShelfScreen
+import com.iris.reader.feature.shelf.ui.ShelfViewModel
+import com.iris.reader.feature.source.ExplorePlaceholderScreen
+
+private object IrisRoutes {
+    const val MAIN = "main"
+    const val TEXT_READER = "text_reader/{bookId}"
+    const val READER = "reader/{bookId}"
+    const val AI_PREVIEW = "ai_preview"
+
+    fun textReader(bookId: String): String = "text_reader/${Uri.encode(bookId)}"
+    fun reader(bookId: String): String = "reader/${Uri.encode(bookId)}"
+}
+
+private val SUPPORTED_IMPORT_MIME_TYPES = arrayOf(
+    "text/plain",
+    "text/markdown",
+    "text/html",
+    "application/epub+zip",
+    "application/pdf",
+    "application/zip",
+    "application/x-cbz",
+    "application/vnd.comicbook+zip",
+    "application/octet-stream",
+    "*/*",
+)
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun IrisReaderRoot(
+    preferences: UserPreferences,
+    preferencesRepository: UserPreferencesRepository,
+) {
+    val navController = rememberNavController()
+    val tokens = LocalIrisTokens.current
+
+    NavHost(
+        navController = navController,
+        startDestination = IrisRoutes.MAIN,
+        modifier = Modifier.fillMaxSize(),
+    ) {
+        composable(IrisRoutes.MAIN) {
+            val shelfViewModel: ShelfViewModel = hiltViewModel()
+            var selectedTab by rememberSaveable { mutableStateOf(IrisMainTab.SHELF) }
+            var showImportSheet by remember { mutableStateOf(false) }
+
+            val openDocumentLauncher = rememberLauncherForActivityResult(
+                contract = ActivityResultContracts.OpenDocument(),
+            ) { uri: Uri? ->
+                if (uri != null) {
+                    selectedTab = IrisMainTab.SHELF
+                    shelfViewModel.importSingleFile(uri)
+                }
+            }
+
+            val openTreeLauncher = rememberLauncherForActivityResult(
+                contract = ActivityResultContracts.OpenDocumentTree(),
+            ) { treeUri: Uri? ->
+                if (treeUri != null) {
+                    selectedTab = IrisMainTab.SHELF
+                    shelfViewModel.importFolder(treeUri)
+                }
+            }
+
+            Box(modifier = Modifier.fillMaxSize()) {
+                when (selectedTab) {
+                    IrisMainTab.SHELF -> ShelfScreen(
+                        viewModel = shelfViewModel,
+                        onBookClick = { book ->
+                            when (book.format) {
+                                BookFormat.TXT,
+                                BookFormat.EPUB,
+                                BookFormat.MARKDOWN,
+                                BookFormat.HTML,
+                                -> navController.navigate(IrisRoutes.textReader(book.id))
+                                else -> navController.navigate(IrisRoutes.reader(book.id))
+                            }
+                        },
+                        onImportSingleFile = { openDocumentLauncher.launch(SUPPORTED_IMPORT_MIME_TYPES) },
+                        onImportFolder = { openTreeLauncher.launch(null) },
+                    )
+                    IrisMainTab.NOTES -> NotesPlaceholderScreen()
+                    IrisMainTab.EXPLORE -> ExplorePlaceholderScreen()
+                    IrisMainTab.PROFILE -> ProfileScreen(
+                        preferences = preferences,
+                        preferencesRepository = preferencesRepository,
+                        onOpenAiPreview = { navController.navigate(IrisRoutes.AI_PREVIEW) },
+                    )
+                }
+
+                FloatingPillBottomBar(
+                    selectedTab = selectedTab,
+                    onSelectTab = { selectedTab = it },
+                    onAddClick = { showImportSheet = true },
+                    modifier = Modifier.align(Alignment.BottomCenter),
+                )
+            }
+
+            if (showImportSheet) {
+                ModalBottomSheet(
+                    onDismissRequest = { showImportSheet = false },
+                    containerColor = tokens.card,
+                    shape = RoundedCornerShape(topStart = tokens.radii.sheet, topEnd = tokens.radii.sheet),
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 20.dp, vertical = 12.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        Text(
+                            text = "导入本地书籍",
+                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                            color = tokens.textPrimary,
+                        )
+
+                        ImportOptionRow(
+                            icon = {
+                                Icon(
+                                    imageVector = Icons.Rounded.UploadFile,
+                                    contentDescription = null,
+                                    tint = tokens.accent,
+                                    modifier = Modifier.size(22.dp),
+                                )
+                            },
+                            title = "导入本地文件",
+                            subtitle = "TXT / EPUB / PDF / CBZ / ZIP / MD / HTML",
+                            onClick = {
+                                showImportSheet = false
+                                openDocumentLauncher.launch(SUPPORTED_IMPORT_MIME_TYPES)
+                            },
+                        )
+
+                        ImportOptionRow(
+                            icon = {
+                                Icon(
+                                    imageVector = Icons.Rounded.CreateNewFolder,
+                                    contentDescription = null,
+                                    tint = tokens.accent,
+                                    modifier = Modifier.size(22.dp),
+                                )
+                            },
+                            title = "授权电子书文件夹",
+                            subtitle = "持久化 SAF 目录权限并自动扫描全部支持格式",
+                            onClick = {
+                                showImportSheet = false
+                                openTreeLauncher.launch(null)
+                            },
+                        )
+
+                        Spacer(modifier = Modifier.height(16.dp))
+                    }
+                }
+            }
+        }
+
+        composable(
+            route = IrisRoutes.TEXT_READER,
+            arguments = listOf(navArgument("bookId") { type = NavType.StringType }),
+        ) {
+            val viewModel: TextReaderViewModel = hiltViewModel()
+            TextReaderScreen(
+                viewModel = viewModel,
+                onBack = { navController.popBackStack() },
+            )
+        }
+
+        composable(
+            route = IrisRoutes.READER,
+            arguments = listOf(navArgument("bookId") { type = NavType.StringType }),
+        ) {
+            val viewModel: ReaderPlaceholderViewModel = hiltViewModel()
+            ReaderPlaceholderScreen(
+                viewModel = viewModel,
+                onBack = { navController.popBackStack() },
+            )
+        }
+
+        composable(IrisRoutes.AI_PREVIEW) {
+            AiPlaceholderScreen(onBack = { navController.popBackStack() })
+        }
+    }
+}
+
+@Composable
+private fun ImportOptionRow(
+    icon: @Composable () -> Unit,
+    title: String,
+    subtitle: String,
+    onClick: () -> Unit,
+) {
+    val tokens = LocalIrisTokens.current
+
+    Surface(
+        modifier = Modifier
+            .fillMaxWidth()
+            .bounceClickable(onClick = onClick),
+        shape = RoundedCornerShape(tokens.radii.card),
+        color = tokens.background,
+        border = BorderStroke(tokens.borderWidth, tokens.border),
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            icon()
+            Column {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                    color = tokens.textPrimary,
+                )
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = tokens.textSecondary,
+                )
+            }
+        }
+    }
+}

@@ -1,0 +1,32 @@
+package com.iris.reader.core.datastore
+
+import com.iris.reader.core.model.AccentTheme
+import com.iris.reader.core.model.PageTurnMode
+import com.iris.reader.core.model.ReaderCanvasTheme
+import com.iris.reader.core.model.ScreenOrientationLock
+import com.iris.reader.core.model.ShelfViewMode
+
+data class UserPreferences(
+    val accentTheme: AccentTheme = AccentTheme.SEA_SALT_BLUE,
+    val useDynamicColor: Boolean = false,
+    val darkModeOverride: Boolean? = null,
+    val isEInkMode: Boolean = false,
+    val canvasTheme: ReaderCanvasTheme = ReaderCanvasTheme.OAT_MILK,
+    val shelfViewMode: ShelfViewMode = ShelfViewMode.GRID,
+    val fontSizeSp: Float = 18f,
+    val lineHeightMultiplier: Float = 1.62f,
+    val paragraphSpacingEm: Float = 0.72f,
+    val firstLineIndentEm: Float = 2.0f,
+    val horizontalMarginDp: Float = 20f,
+    val justifyText: Boolean = true,
+    val pageTurnMode: PageTurnMode = PageTurnMode.SLIDE,
+    val customFontPath: String? = null,
+    val overrideBookStyles: Boolean = true,
+    val mergeHardLineBreaks: Boolean = false,
+    val dimImagesInDarkMode: Boolean = true,
+    val volumeKeyPageTurn: Boolean = true,
+    val keepScreenOn: Boolean = true,
+    val screenOrientationLock: ScreenOrientationLock = ScreenOrientationLock.SYSTEM,
+    val followSystemDarkForCanvas: Boolean = true,
+    val globalReplaceRulesJson: String = "[]",
+)
