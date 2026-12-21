@@ -61,7 +61,8 @@ import com.iris.reader.engine.pdf.ui.PdfReaderViewModel
 import com.iris.reader.engine.text.ui.TextReaderScreen
 import com.iris.reader.engine.text.ui.TextReaderViewModel
 import com.iris.reader.feature.ai.AiPlaceholderScreen
-import com.iris.reader.feature.notes.NotesPlaceholderScreen
+import com.iris.reader.feature.notes.ui.NotesHubScreen
+import com.iris.reader.feature.notes.ui.NotesHubViewModel
 import com.iris.reader.feature.shelf.ui.LanIngestBottomSheetContent
 import com.iris.reader.feature.shelf.ui.ShelfScreen
 import com.iris.reader.feature.shelf.ui.ShelfViewModel
@@ -131,11 +132,28 @@ fun IrisReaderRoot(
     ) {
         composable(IrisRoutes.MAIN) {
             val shelfViewModel: ShelfViewModel = hiltViewModel()
+            val notesViewModel: NotesHubViewModel = hiltViewModel()
             val clipboardManager = LocalClipboardManager.current
             val lanState by shelfViewModel.lanServerState.collectAsStateWithLifecycle()
             var selectedTab by rememberSaveable { mutableStateOf(IrisMainTab.SHELF) }
             var showImportSheet by remember { mutableStateOf(false) }
             var showLanSheet by remember { mutableStateOf(false) }
+
+            val openBookAtLocator: (String, BookFormat, String?) -> Unit = { bookId, format, locatorJson ->
+                when (format) {
+                    BookFormat.TXT,
+                    BookFormat.EPUB,
+                    BookFormat.MARKDOWN,
+                    BookFormat.HTML,
+                    -> navController.navigate(IrisRoutes.textReader(bookId, locatorJson))
+                    BookFormat.CBZ,
+                    BookFormat.ZIP,
+                    BookFormat.IMAGE_FOLDER,
+                    -> navController.navigate(IrisRoutes.comicReader(bookId, locatorJson))
+                    BookFormat.PDF -> navController.navigate(IrisRoutes.pdfReader(bookId, locatorJson))
+                    else -> navController.navigate(IrisRoutes.reader(bookId))
+                }
+            }
 
             LaunchedEffect(pendingSharedText?.id) {
                 val payload = pendingSharedText ?: return@LaunchedEffect
@@ -179,25 +197,16 @@ fun IrisReaderRoot(
                 when (selectedTab) {
                     IrisMainTab.SHELF -> ShelfScreen(
                         viewModel = shelfViewModel,
-                        onBookClick = { book ->
-                            when (book.format) {
-                                BookFormat.TXT,
-                                BookFormat.EPUB,
-                                BookFormat.MARKDOWN,
-                                BookFormat.HTML,
-                                -> navController.navigate(IrisRoutes.textReader(book.id))
-                                BookFormat.CBZ,
-                                BookFormat.ZIP,
-                                BookFormat.IMAGE_FOLDER,
-                                -> navController.navigate(IrisRoutes.comicReader(book.id))
-                                BookFormat.PDF -> navController.navigate(IrisRoutes.pdfReader(book.id))
-                                else -> navController.navigate(IrisRoutes.reader(book.id))
-                            }
-                        },
+                        onBookClick = { book -> openBookAtLocator(book.id, book.format, null) },
                         onImportSingleFile = { openDocumentLauncher.launch(SUPPORTED_IMPORT_MIME_TYPES) },
                         onImportFolder = { openTreeLauncher.launch(null) },
                     )
-                    IrisMainTab.NOTES -> NotesPlaceholderScreen()
+                    IrisMainTab.NOTES -> NotesHubScreen(
+                        viewModel = notesViewModel,
+                        onOpenBookAtLocator = { bookId, format, locatorJson ->
+                            openBookAtLocator(bookId, format, locatorJson)
+                        },
+                    )
                     IrisMainTab.EXPLORE -> ExplorePlaceholderScreen()
                     IrisMainTab.PROFILE -> ProfileScreen(
                         preferences = preferences,

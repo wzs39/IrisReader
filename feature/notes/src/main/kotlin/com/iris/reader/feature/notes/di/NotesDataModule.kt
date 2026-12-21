@@ -15,6 +15,8 @@ import com.iris.reader.feature.notes.repository.RoomNoteAnnotationStore
 import com.iris.reader.feature.notes.repository.RoomVocabularyStore
 import com.iris.reader.feature.notes.repository.VocabularyStore
 import com.iris.reader.feature.notes.study.DefaultReaderStudyGateway
+import com.iris.reader.feature.notes.ui.DefaultNotesHubGateway
+import com.iris.reader.feature.notes.ui.NotesHubGateway
 import dagger.Binds
 import dagger.Module
 import dagger.hilt.InstallIn
@@ -72,4 +74,10 @@ abstract class NotesDataModule {
     abstract fun bindVocabularyStore(
         impl: RoomVocabularyStore,
     ): VocabularyStore
+
+    @Binds
+    @Singleton
+    abstract fun bindNotesHubGateway(
+        impl: DefaultNotesHubGateway,
+    ): NotesHubGateway
 }

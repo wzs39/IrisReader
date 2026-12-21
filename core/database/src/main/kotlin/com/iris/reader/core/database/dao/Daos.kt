@@ -119,6 +119,9 @@ interface AiArtifactDao {
 
 @Dao
 interface ReadingSessionDao {
+    @Query("SELECT * FROM reading_sessions WHERE isDeleted = 0 ORDER BY startedAt DESC")
+    fun observeAllActive(): Flow<List<ReadingSessionEntity>>
+
     @Query("SELECT * FROM reading_sessions WHERE bookId = :bookId AND isDeleted = 0 ORDER BY startedAt DESC")
     fun observeByBook(bookId: String): Flow<List<ReadingSessionEntity>>
 
