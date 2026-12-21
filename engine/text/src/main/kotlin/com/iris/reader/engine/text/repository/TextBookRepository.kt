@@ -14,6 +14,8 @@ import com.iris.reader.engine.text.epub.EpubCssSanitizer
 import com.iris.reader.engine.text.epub.EpubRenderStyle
 import com.iris.reader.engine.text.epub.EpubResource
 import com.iris.reader.engine.text.epub.EpubTocItem
+import com.iris.reader.engine.text.html.HtmlDocumentSanitizer
+import com.iris.reader.engine.text.markdown.MarkdownDocumentParser
 import com.iris.reader.engine.text.progress.ReadingProgressTracker
 import com.iris.reader.engine.text.purify.TextPurifier
 import com.iris.reader.engine.text.search.BookSearchHit
@@ -52,9 +54,20 @@ data class OpenedTextBook(
     val txtChapters: List<TxtChapterIndex> = emptyList(),
     val epubPackage: EpubBookPackage? = null,
     val tocEntries: List<BookTocEntry> = emptyList(),
+    val rawDocumentText: String? = null,
 ) {
+    val isMarkdown: Boolean
+        get() = book.format == BookFormat.MARKDOWN
+
+    val isStandaloneHtml: Boolean
+        get() = book.format == BookFormat.HTML
+
     val totalChapters: Int
-        get() = epubPackage?.spine?.size ?: txtChapters.size
+        get() = when {
+            epubPackage != null -> epubPackage.spine.size
+            isMarkdown || isStandaloneHtml -> 1
+            else -> txtChapters.size
+        }
 }
 
 sealed interface ChapterRenderContent {
@@ -70,6 +83,9 @@ sealed interface ChapterRenderContent {
         val title: String,
         val sanitizedHtml: String,
         val baseResourcePath: String,
+        val hasExternalCdnRefs: Boolean = false,
+        val allowInteractiveControls: Boolean = false,
+        val forceSmoothScroll: Boolean = false,
     ) : ChapterRenderContent
 }
 
@@ -106,6 +122,71 @@ class TextBookRepository @Inject constructor(
                 )
             }
 
+            BookFormat.MARKDOWN -> {
+                val detected = TxtEncodingDetector.detect(
+                    file = file,
+                    manualCharsetName = effective.manualCharsetName,
+                )
+                val rawText = readTextWithCharset(file, detected.charset, detected.bomLength)
+                val purified = TextPurifier.purify(
+                    text = rawText,
+                    rules = effective.combinedReplaceRules,
+                    bookId = book.id,
+                ).text
+                val parsed = MarkdownDocumentParser.parse(purified)
+                val toc = parsed.headings.map { heading ->
+                    BookTocEntry(
+                        chapterIndex = 0,
+                        title = heading.title,
+                        depth = (heading.level - 1).coerceAtLeast(0),
+                        fragment = heading.anchorId,
+                    )
+                }.ifEmpty {
+                    listOf(BookTocEntry(chapterIndex = 0, title = parsed.title ?: book.title, depth = 0))
+                }
+                OpenedTextBook(
+                    book = book,
+                    resolvedFile = file,
+                    effectiveSettings = effective,
+                    charset = detected.charset,
+                    charsetName = detected.charsetName,
+                    tocEntries = toc,
+                    rawDocumentText = rawText,
+                )
+            }
+
+            BookFormat.HTML -> {
+                val detected = TxtEncodingDetector.detect(
+                    file = file,
+                    manualCharsetName = effective.manualCharsetName,
+                )
+                val rawText = readTextWithCharset(file, detected.charset, detected.bomLength)
+                val sanitized = HtmlDocumentSanitizer.sanitize(
+                    rawHtml = rawText,
+                    style = EpubRenderStyle(overrideBookStyles = effective.overrideBookStyles),
+                    allowExternalHttpsOnce = false,
+                )
+                val toc = sanitized.headings.map { heading ->
+                    BookTocEntry(
+                        chapterIndex = 0,
+                        title = heading.title,
+                        depth = (heading.level - 1).coerceAtLeast(0),
+                        fragment = heading.anchorId,
+                    )
+                }.ifEmpty {
+                    listOf(BookTocEntry(chapterIndex = 0, title = sanitized.title ?: book.title, depth = 0))
+                }
+                OpenedTextBook(
+                    book = book,
+                    resolvedFile = file,
+                    effectiveSettings = effective,
+                    charset = detected.charset,
+                    charsetName = detected.charsetName,
+                    tocEntries = toc,
+                    rawDocumentText = rawText,
+                )
+            }
+
             else -> {
                 val detected = TxtEncodingDetector.detect(
                     file = file,
@@ -139,7 +220,49 @@ class TextBookRepository @Inject constructor(
         opened: OpenedTextBook,
         chapterIndex: Int,
         epubStyle: EpubRenderStyle,
+        allowExternalHttpsOnce: Boolean = false,
     ): ChapterRenderContent? = withContext(Dispatchers.IO) {
+        if (opened.isMarkdown) {
+            if (chapterIndex != 0) return@withContext null
+            val rawText = opened.rawDocumentText ?: readTextWithCharset(opened.resolvedFile, opened.charset, 0)
+            val purified = TextPurifier.purify(
+                text = rawText,
+                rules = opened.effectiveSettings.combinedReplaceRules,
+                bookId = opened.book.id,
+            ).text
+            val parsed = MarkdownDocumentParser.parse(purified)
+            val styledHtml = MarkdownDocumentParser.buildStyledDocument(
+                parsed = parsed,
+                style = epubStyle.copy(overrideBookStyles = opened.effectiveSettings.overrideBookStyles),
+            )
+            return@withContext ChapterRenderContent.Epub(
+                chapterIndex = 0,
+                title = parsed.title ?: opened.book.title,
+                sanitizedHtml = styledHtml,
+                baseResourcePath = "document.md",
+                hasExternalCdnRefs = false,
+                allowInteractiveControls = true,
+                forceSmoothScroll = true,
+            )
+        }
+        if (opened.isStandaloneHtml) {
+            if (chapterIndex != 0) return@withContext null
+            val rawText = opened.rawDocumentText ?: readTextWithCharset(opened.resolvedFile, opened.charset, 0)
+            val result = HtmlDocumentSanitizer.sanitize(
+                rawHtml = rawText,
+                style = epubStyle.copy(overrideBookStyles = opened.effectiveSettings.overrideBookStyles),
+                allowExternalHttpsOnce = allowExternalHttpsOnce,
+            )
+            return@withContext ChapterRenderContent.Epub(
+                chapterIndex = 0,
+                title = result.title ?: opened.book.title,
+                sanitizedHtml = result.html,
+                baseResourcePath = "document.html",
+                hasExternalCdnRefs = result.hasExternalCdnRefs,
+                allowInteractiveControls = true,
+                forceSmoothScroll = true,
+            )
+        }
         val epubPkg = opened.epubPackage
         if (epubPkg != null) {
             val spineItem = epubPkg.spine.getOrNull(chapterIndex) ?: return@withContext null
@@ -212,6 +335,19 @@ class TextBookRepository @Inject constructor(
     )
 
     private fun extractPlainChapter(opened: OpenedTextBook, index: Int): Pair<String, String>? {
+        if (opened.isMarkdown) {
+            if (index != 0) return null
+            val raw = opened.rawDocumentText ?: return null
+            val parsed = MarkdownDocumentParser.parse(raw)
+            return (parsed.title ?: opened.book.title) to parsed.plainText
+        }
+        if (opened.isStandaloneHtml) {
+            if (index != 0) return null
+            val raw = opened.rawDocumentText ?: return null
+            val doc = Jsoup.parse(raw)
+            val title = doc.title().trim().ifEmpty { opened.book.title }
+            return title to doc.body()?.text().orEmpty()
+        }
         val epubPkg = opened.epubPackage
         return if (epubPkg != null) {
             val html = EpubBookParser.readChapterHtml(opened.resolvedFile, epubPkg, index) ?: return null
@@ -284,7 +420,12 @@ class TextBookRepository @Inject constructor(
             }
         }
 
-        val ext = if (book.format == BookFormat.EPUB) "epub" else "txt"
+        val ext = when (book.format) {
+            BookFormat.EPUB -> "epub"
+            BookFormat.MARKDOWN -> "md"
+            BookFormat.HTML -> "html"
+            else -> "txt"
+        }
         val cachedFile = File(openBookCacheDir, "${book.fileFingerprint}.$ext")
         if (cachedFile.isFile && cachedFile.length() > 0L) {
             cachedFile.setLastModified(System.currentTimeMillis())
@@ -316,6 +457,12 @@ class TextBookRepository @Inject constructor(
         if (files.size > MAX_CACHED_OPEN_BOOKS) {
             files.drop(MAX_CACHED_OPEN_BOOKS).forEach { runCatching { it.delete() } }
         }
+    }
+
+    private fun readTextWithCharset(file: File, charset: Charset, bomLength: Int): String {
+        val bytes = file.readBytes()
+        val offset = bomLength.coerceIn(0, bytes.size)
+        return String(bytes, offset, bytes.size - offset, charset)
     }
 
     private companion object {

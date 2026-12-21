@@ -4,6 +4,8 @@ import com.iris.reader.core.database.dao.BookDao
 import com.iris.reader.core.database.mapper.toEntity
 import com.iris.reader.core.database.mapper.toModel
 import com.iris.reader.core.model.Book
+import com.iris.reader.feature.shelf.ingest.AndroidIngestStorageDirProvider
+import com.iris.reader.feature.shelf.ingest.IngestStorageDirProvider
 import dagger.Binds
 import dagger.Module
 import dagger.hilt.InstallIn
@@ -50,4 +52,8 @@ abstract class ShelfModule {
     @Binds
     @Singleton
     abstract fun bindShelfBookStore(impl: RoomShelfBookStore): ShelfBookStore
+
+    @Binds
+    @Singleton
+    abstract fun bindIngestStorageDirProvider(impl: AndroidIngestStorageDirProvider): IngestStorageDirProvider
 }

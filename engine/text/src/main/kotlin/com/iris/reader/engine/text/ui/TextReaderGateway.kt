@@ -36,6 +36,7 @@ interface TextReaderGateway {
         opened: OpenedTextBook,
         chapterIndex: Int,
         epubStyle: EpubRenderStyle,
+        allowExternalHttpsOnce: Boolean = false,
     ): ChapterRenderContent?
     suspend fun readEpubResource(opened: OpenedTextBook, resourcePath: String): EpubResource?
     fun resolveFontFile(fileName: String): File?
@@ -95,7 +96,13 @@ class DefaultTextReaderGateway @Inject constructor(
         opened: OpenedTextBook,
         chapterIndex: Int,
         epubStyle: EpubRenderStyle,
-    ): ChapterRenderContent? = textBookRepository.loadChapter(opened, chapterIndex, epubStyle)
+        allowExternalHttpsOnce: Boolean,
+    ): ChapterRenderContent? = textBookRepository.loadChapter(
+        opened = opened,
+        chapterIndex = chapterIndex,
+        epubStyle = epubStyle,
+        allowExternalHttpsOnce = allowExternalHttpsOnce,
+    )
 
     override suspend fun readEpubResource(opened: OpenedTextBook, resourcePath: String): EpubResource? =
         textBookRepository.readEpubResource(opened, resourcePath)

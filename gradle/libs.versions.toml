@@ -21,6 +21,7 @@ coil = "2.7.0"
 telephoto = "0.13.0"
 leakcanary = "2.14"
 jsoup = "1.18.1"
+commonmark = "0.22.0"
 pdfboxAndroid = "2.0.27.0"
 junit = "4.13.2"
 
@@ -73,6 +74,11 @@ kotlinx-serialization-json = { group = "org.jetbrains.kotlinx", name = "kotlinx-
 
 # HTML / XML Parsing (MIT license)
 jsoup = { group = "org.jsoup", name = "jsoup", version.ref = "jsoup" }
+
+# Markdown Parsing (BSD-2-Clause license)
+commonmark = { group = "org.commonmark", name = "commonmark", version.ref = "commonmark" }
+commonmark-ext-gfm-tables = { group = "org.commonmark", name = "commonmark-ext-gfm-tables", version.ref = "commonmark" }
+commonmark-ext-gfm-strikethrough = { group = "org.commonmark", name = "commonmark-ext-gfm-strikethrough", version.ref = "commonmark" }
 
 # PDF Parsing (Apache-2.0 license)
 pdfbox-android = { group = "com.tom-roush", name = "pdfbox-android", version.ref = "pdfboxAndroid" }

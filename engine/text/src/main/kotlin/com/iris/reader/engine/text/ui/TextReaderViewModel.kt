@@ -8,6 +8,7 @@ import com.iris.reader.core.datastore.BookReaderOverride
 import com.iris.reader.core.datastore.EffectiveBookReaderSettings
 import com.iris.reader.core.datastore.UserPreferences
 import com.iris.reader.core.model.Book
+import com.iris.reader.core.model.BookFormat
 import com.iris.reader.core.model.ImportedFont
 import com.iris.reader.core.model.LocatorJson
 import com.iris.reader.core.model.PageTurnMode
@@ -95,6 +96,9 @@ data class TextReaderUiState(
     val indexingState: IndexingState = IndexingState.Idle,
     val statusMessage: String? = null,
     val systemDark: Boolean = false,
+    val hasExternalCdnRefs: Boolean = false,
+    val allowExternalHttpsOnce: Boolean = false,
+    val fragmentJumpNonce: Int = 0,
 ) {
     val effectiveCanvasTheme: ReaderCanvasTheme
         get() = if (effectiveSettings.followSystemDarkForCanvas && systemDark) {
@@ -109,6 +113,12 @@ data class TextReaderUiState(
 
     val isEpub: Boolean
         get() = openedBook?.epubPackage != null
+
+    val isMarkdownOrHtml: Boolean
+        get() = book?.format == BookFormat.MARKDOWN || book?.format == BookFormat.HTML
+
+    val isWebDocument: Boolean
+        get() = isEpub || isMarkdownOrHtml
 
     val currentChapterTitle: String
         get() = when (val c = chapterContent) {
@@ -242,11 +252,22 @@ class TextReaderViewModel internal constructor(
 
     fun updateSystemDark(isDark: Boolean) {
         if (_uiState.value.systemDark == isDark) return
-        val wasEpub = _uiState.value.isEpub
+        val wasWeb = _uiState.value.isWebDocument
         _uiState.update { it.copy(systemDark = isDark) }
-        if (wasEpub) {
+        if (wasWeb) {
             reloadCurrentChapter()
         }
+    }
+
+    fun allowExternalCdnForSession() {
+        if (_uiState.value.allowExternalHttpsOnce) return
+        _uiState.update {
+            it.copy(
+                allowExternalHttpsOnce = true,
+                statusMessage = "已为本次会话放行只读外部资源",
+            )
+        }
+        reloadCurrentChapter()
     }
 
     fun onResumeSession() {
@@ -354,6 +375,15 @@ class TextReaderViewModel internal constructor(
         val targetIdx = index.coerceIn(0, opened.totalChapters - 1)
         if (pushCurrentToStack) {
             pushCurrentPositionToStack()
+        }
+        if (targetIdx == state.currentChapterIndex && !fragment.isNullOrBlank() && state.isMarkdownOrHtml) {
+            _uiState.update {
+                it.copy(
+                    pendingFragment = fragment,
+                    fragmentJumpNonce = it.fragmentJumpNonce + 1,
+                )
+            }
+            return
         }
         viewModelScope.launch {
             loadCurrentChapterInternal(
@@ -464,63 +494,63 @@ class TextReaderViewModel internal constructor(
     fun setCanvasTheme(theme: ReaderCanvasTheme) {
         viewModelScope.launch {
             gateway.updateGlobalPreferences { setCanvasTheme(theme) }
-            if (_uiState.value.isEpub) reloadCurrentChapter()
+            if (_uiState.value.isWebDocument) reloadCurrentChapter()
         }
     }
 
     fun setFollowSystemDarkForCanvas(enabled: Boolean) {
         viewModelScope.launch {
             gateway.updateGlobalPreferences { setFollowSystemDarkForCanvas(enabled) }
-            if (_uiState.value.isEpub) reloadCurrentChapter()
+            if (_uiState.value.isWebDocument) reloadCurrentChapter()
         }
     }
 
     fun setDimImagesInDarkMode(enabled: Boolean) {
         viewModelScope.launch {
             gateway.updateGlobalPreferences { setDimImagesInDarkMode(enabled) }
-            if (_uiState.value.isEpub) reloadCurrentChapter()
+            if (_uiState.value.isWebDocument) reloadCurrentChapter()
         }
     }
 
     fun setFontSizeSp(sizeSp: Float) {
         viewModelScope.launch {
             gateway.updateGlobalPreferences { setFontSizeSp(sizeSp) }
-            if (_uiState.value.isEpub) reloadCurrentChapter()
+            if (_uiState.value.isWebDocument) reloadCurrentChapter()
         }
     }
 
     fun setLineHeightMultiplier(multiplier: Float) {
         viewModelScope.launch {
             gateway.updateGlobalPreferences { setLineHeightMultiplier(multiplier) }
-            if (_uiState.value.isEpub) reloadCurrentChapter()
+            if (_uiState.value.isWebDocument) reloadCurrentChapter()
         }
     }
 
     fun setParagraphSpacingEm(spacingEm: Float) {
         viewModelScope.launch {
             gateway.updateGlobalPreferences { setParagraphSpacingEm(spacingEm) }
-            if (_uiState.value.isEpub) reloadCurrentChapter()
+            if (_uiState.value.isWebDocument) reloadCurrentChapter()
         }
     }
 
     fun setFirstLineIndentEm(indentEm: Float) {
         viewModelScope.launch {
             gateway.updateGlobalPreferences { setFirstLineIndentEm(indentEm) }
-            if (_uiState.value.isEpub) reloadCurrentChapter()
+            if (_uiState.value.isWebDocument) reloadCurrentChapter()
         }
     }
 
     fun setHorizontalMarginDp(marginDp: Float) {
         viewModelScope.launch {
             gateway.updateGlobalPreferences { setHorizontalMarginDp(marginDp) }
-            if (_uiState.value.isEpub) reloadCurrentChapter()
+            if (_uiState.value.isWebDocument) reloadCurrentChapter()
         }
     }
 
     fun setJustifyText(justify: Boolean) {
         viewModelScope.launch {
             gateway.updateGlobalPreferences { setJustifyText(justify) }
-            if (_uiState.value.isEpub) reloadCurrentChapter()
+            if (_uiState.value.isWebDocument) reloadCurrentChapter()
         }
     }
 
@@ -550,7 +580,7 @@ class TextReaderViewModel internal constructor(
             result.onSuccess { font ->
                 gateway.updateGlobalPreferences { setCustomFontPath(font.filePath) }
                 _uiState.update { it.copy(statusMessage = "已导入字体：${font.displayName}") }
-                if (_uiState.value.isEpub) reloadCurrentChapter()
+                if (_uiState.value.isWebDocument) reloadCurrentChapter()
             }.onFailure { err ->
                 _uiState.update { it.copy(statusMessage = err.message ?: "导入字体失败") }
             }
@@ -560,7 +590,7 @@ class TextReaderViewModel internal constructor(
     fun selectFont(filePath: String?) {
         viewModelScope.launch {
             gateway.updateGlobalPreferences { setCustomFontPath(filePath) }
-            if (_uiState.value.isEpub) reloadCurrentChapter()
+            if (_uiState.value.isWebDocument) reloadCurrentChapter()
         }
     }
 
@@ -570,7 +600,7 @@ class TextReaderViewModel internal constructor(
             _uiState.update {
                 it.copy(statusMessage = if (removed) "已删除自定义字体" else "默认字体不可删除")
             }
-            if (removed && _uiState.value.isEpub) reloadCurrentChapter()
+            if (removed && _uiState.value.isWebDocument) reloadCurrentChapter()
         }
     }
 
@@ -737,7 +767,13 @@ class TextReaderViewModel internal constructor(
         startAtLastPage: Boolean,
     ) {
         val epubStyle = buildCurrentEpubStyle()
-        val content = gateway.loadChapter(opened, chapterIndex, epubStyle)
+        val content = gateway.loadChapter(
+            opened = opened,
+            chapterIndex = chapterIndex,
+            epubStyle = epubStyle,
+            allowExternalHttpsOnce = _uiState.value.allowExternalHttpsOnce,
+        )
+        val hasCdn = (content as? ChapterRenderContent.Epub)?.hasExternalCdnRefs == true
         val overall = computeOverallProgress(chapterIndex, 0f, opened.totalChapters)
         _uiState.update {
             it.copy(
@@ -749,6 +785,7 @@ class TextReaderViewModel internal constructor(
                 pendingFragment = fragment,
                 startAtLastPage = startAtLastPage,
                 overallProgress = overall,
+                hasExternalCdnRefs = hasCdn,
             )
         }
         scheduleDebouncedSave()

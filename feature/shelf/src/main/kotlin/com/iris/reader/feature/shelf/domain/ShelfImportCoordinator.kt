@@ -1,6 +1,7 @@
 package com.iris.reader.feature.shelf.domain
 
 import com.iris.reader.core.model.Book
+import com.iris.reader.core.model.BookCategory
 import com.iris.reader.core.model.BookFormatResolver
 import com.iris.reader.feature.shelf.data.ShelfBookStore
 import java.util.UUID
@@ -17,12 +18,19 @@ data class ImportCandidate(
     val isDirectory: Boolean = false,
     val computeFingerprint: suspend () -> String,
     val extractCover: suspend (fingerprint: String) -> CoverExtractionResult? = { null },
+    val titleOverride: String? = null,
+    val authorOverride: String = "",
+    val categoryOverride: BookCategory? = null,
+    val localCopyPath: String? = null,
+    val emojiTags: List<String> = emptyList(),
+    val overwriteOnFingerprintMatch: Boolean = false,
 )
 
 data class ImportSummary(
     val addedCount: Int = 0,
     val updatedCount: Int = 0,
     val skippedCount: Int = 0,
+    val lastAffectedBook: Book? = null,
 ) {
     fun toUserMessage(): String = when {
         addedCount == 0 && updatedCount == 0 && skippedCount == 0 -> "未发现可导入的书籍"
@@ -46,6 +54,7 @@ class ShelfImportCoordinator @Inject constructor(
         var added = 0
         var updated = 0
         var skipped = 0
+        var lastAffected: Book? = null
 
         for (candidate in candidates) {
             val format = BookFormatResolver.fromFileName(
@@ -74,27 +83,52 @@ class ShelfImportCoordinator @Inject constructor(
                     null
                 }
                 // Reconnect moved/renamed URI and backfill cover if absent, while preserving progress & tags.
+                val resolvedTags = if (existing.emojiTags.isEmpty() && candidate.emojiTags.isNotEmpty()) {
+                    candidate.emojiTags.map { it.trim() }.filter { it.isNotEmpty() }.distinct().take(2)
+                } else {
+                    existing.emojiTags
+                }
                 val updatedBook = existing.copy(
+                    title = if (candidate.overwriteOnFingerprintMatch) {
+                        candidate.titleOverride?.takeIf { it.isNotBlank() } ?: existing.title
+                    } else {
+                        existing.title
+                    },
+                    author = if (candidate.overwriteOnFingerprintMatch) {
+                        candidate.authorOverride.ifBlank { existing.author }
+                    } else {
+                        existing.author
+                    },
+                    format = if (candidate.overwriteOnFingerprintMatch) format else existing.format,
+                    category = if (candidate.overwriteOnFingerprintMatch) {
+                        candidate.categoryOverride ?: existing.category
+                    } else {
+                        existing.category
+                    },
                     sourceUri = candidate.sourceUri,
+                    localCopyPath = candidate.localCopyPath ?: existing.localCopyPath,
                     coverPath = existing.coverPath ?: extracted?.coverPath,
                     dominantColorHex = existing.dominantColorHex ?: extracted?.dominantColorHex,
+                    emojiTags = resolvedTags,
                 )
                 bookStore.update(updatedBook)
+                lastAffected = updatedBook
                 updated++
             } else {
                 val extracted = runCatching { candidate.extractCover(fingerprint) }.getOrNull()
                 val newBook = Book(
                     id = UUID.randomUUID().toString(),
                     fileFingerprint = fingerprint,
-                    title = cleanTitle(candidate.displayName, candidate.isDirectory),
-                    author = "",
+                    title = candidate.titleOverride?.takeIf { it.isNotBlank() }
+                        ?: cleanTitle(candidate.displayName, candidate.isDirectory),
+                    author = candidate.authorOverride,
                     format = format,
-                    category = BookFormatResolver.defaultCategory(format),
+                    category = candidate.categoryOverride ?: BookFormatResolver.defaultCategory(format),
                     sourceUri = candidate.sourceUri,
-                    localCopyPath = null,
+                    localCopyPath = candidate.localCopyPath,
                     coverPath = extracted?.coverPath,
                     dominantColorHex = extracted?.dominantColorHex,
-                    emojiTags = emptyList(),
+                    emojiTags = candidate.emojiTags.map { it.trim() }.filter { it.isNotEmpty() }.distinct().take(2),
                     progress = 0f,
                     lastLocatorJson = null,
                     totalReadingMillis = 0L,
@@ -102,6 +136,7 @@ class ShelfImportCoordinator @Inject constructor(
                     addedAt = nowMillis,
                 )
                 bookStore.insert(newBook)
+                lastAffected = newBook
                 added++
             }
         }
@@ -110,6 +145,7 @@ class ShelfImportCoordinator @Inject constructor(
             addedCount = added,
             updatedCount = updated,
             skippedCount = skipped,
+            lastAffectedBook = lastAffected,
         )
     }
 

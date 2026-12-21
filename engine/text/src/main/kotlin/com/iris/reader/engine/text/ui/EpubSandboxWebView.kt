@@ -92,13 +92,17 @@ fun EpubSandboxWebView(
     onWordTap: (WordTapEvent, Offset) -> Unit,
     modifier: Modifier = Modifier,
     singleTapWordLookup: Boolean = false,
+    allowInteractiveControls: Boolean = false,
+    forceSmoothScroll: Boolean = false,
+    allowExternalHttpsOnce: Boolean = false,
+    fragmentJumpNonce: Int = 0,
 ) {
     val context = LocalContext.current
     val isEInkMode = LocalEInkMode.current
-    val effectiveMode = if (isEInkMode && pageTurnMode == PageTurnMode.SLIDE) {
-        PageTurnMode.NONE_EINK
-    } else {
-        pageTurnMode
+    val effectiveMode = when {
+        forceSmoothScroll -> PageTurnMode.SMOOTH_SCROLL
+        isEInkMode && pageTurnMode == PageTurnMode.SLIDE -> PageTurnMode.NONE_EINK
+        else -> pageTurnMode
     }
 
     val latestHtml by rememberUpdatedState(sanitizedHtml)
@@ -112,6 +116,8 @@ fun EpubSandboxWebView(
     val latestOnNextChapter by rememberUpdatedState(onNextChapter)
     val latestOnInternalJump by rememberUpdatedState(onInternalLinkJump)
     val latestOnWordTap by rememberUpdatedState(onWordTap)
+    val latestAllowInteractive by rememberUpdatedState(allowInteractiveControls)
+    val latestAllowExternalHttps by rememberUpdatedState(allowExternalHttpsOnce)
 
     var webViewRef by remember { mutableStateOf<WebView?>(null) }
 
@@ -181,7 +187,7 @@ fun EpubSandboxWebView(
                 override fun shouldInterceptRequest(
                     view: WebView?,
                     request: WebResourceRequest?,
-                ): WebResourceResponse {
+                ): WebResourceResponse? {
                     val uri = request?.url ?: return EpubVirtualHostRouter.createForbiddenResponse()
                     return when (val route = EpubVirtualHostRouter.routeUri(uri)) {
                         is EpubRoute.Chapter -> {
@@ -190,6 +196,7 @@ fun EpubSandboxWebView(
                                 pageTurnMode = effectiveMode,
                                 customFontFileName = customFontFileName,
                                 singleTapWordLookup = singleTapWordLookup,
+                                allowInteractiveControls = latestAllowInteractive,
                                 initialCharOffset = initialCharOffset,
                                 initialFragment = initialFragment,
                             )
@@ -215,6 +222,19 @@ fun EpubSandboxWebView(
                             }
                         }
 
+                        is EpubRoute.WebLib -> {
+                            runCatching {
+                                val stream = context.assets.open("web_libs/${route.assetName}")
+                                WebResourceResponse(
+                                    EpubVirtualHostRouter.webLibMimeType(route.assetName),
+                                    "UTF-8",
+                                    stream,
+                                )
+                            }.getOrElse {
+                                EpubVirtualHostRouter.createForbiddenResponse("WebLib missing")
+                            }
+                        }
+
                         is EpubRoute.BookResource -> {
                             val res = latestResolveBook(route.normalizedPath)
                             if (res == null) {
@@ -228,7 +248,18 @@ fun EpubSandboxWebView(
                             }
                         }
 
-                        is EpubRoute.Blocked -> EpubVirtualHostRouter.createForbiddenResponse(route.reason)
+                        is EpubRoute.Blocked -> {
+                            if (
+                                latestAllowExternalHttps &&
+                                "https".equals(uri.scheme, ignoreCase = true) &&
+                                !EpubVirtualHostRouter.VIRTUAL_HOST.equals(uri.host, ignoreCase = true)
+                            ) {
+                                // User explicitly granted one-session read-only HTTPS subresource load.
+                                null
+                            } else {
+                                EpubVirtualHostRouter.createForbiddenResponse(route.reason)
+                            }
+                        }
                     }
                 }
 
@@ -270,12 +301,21 @@ fun EpubSandboxWebView(
     }
 
     // Load or refresh chapter via virtual HTTPS origin so shouldInterceptRequest handles all sub-resources
-    LaunchedEffect(spineIndex, sanitizedHtml, effectiveMode, customFontFileName, singleTapWordLookup, initialFragment) {
+    LaunchedEffect(
+        spineIndex,
+        sanitizedHtml,
+        effectiveMode,
+        customFontFileName,
+        singleTapWordLookup,
+        allowInteractiveControls,
+        allowExternalHttpsOnce,
+    ) {
         val augmented = augmentEpubHtml(
             html = sanitizedHtml,
             pageTurnMode = effectiveMode,
             customFontFileName = customFontFileName,
             singleTapWordLookup = singleTapWordLookup,
+            allowInteractiveControls = allowInteractiveControls,
             initialCharOffset = initialCharOffset,
             initialFragment = initialFragment,
         )
@@ -286,6 +326,17 @@ fun EpubSandboxWebView(
             "UTF-8",
             null,
         )
+    }
+
+    // Smoothly scroll to heading fragment on same-document TOC jumps without reloading HTML
+    LaunchedEffect(fragmentJumpNonce, webView) {
+        if (fragmentJumpNonce > 0 && !initialFragment.isNullOrBlank()) {
+            val safeFrag = initialFragment.replace("\\", "\\\\").replace("'", "\\'")
+            webView.evaluateJavascript(
+                "(function(){var el=document.getElementById('$safeFrag');if(el){el.scrollIntoView({behavior:'smooth',block:'start'});}})();",
+                null,
+            )
+        }
     }
 
     LaunchedEffect(pageTurnCommands, webView) {
@@ -320,6 +371,7 @@ private fun augmentEpubHtml(
     pageTurnMode: PageTurnMode,
     customFontFileName: String?,
     singleTapWordLookup: Boolean,
+    allowInteractiveControls: Boolean,
     initialCharOffset: Int,
     initialFragment: String?,
 ): String {
@@ -367,6 +419,7 @@ private fun augmentEpubHtml(
             var bridge = window.$JS_BRIDGE_NAME;
             var paginated = $paginated;
             var singleTapLookup = $singleTapWordLookup;
+            var allowInteractive = $allowInteractiveControls;
             var currentPage = 0;
 
             function totalPages() {
@@ -431,7 +484,13 @@ private fun augmentEpubHtml(
 
             document.addEventListener('click', function(e) {
                 var target = e.target;
-                if (target && target.closest && target.closest('a[href]')) return;
+                if (target && target.closest) {
+                    if (allowInteractive) {
+                        if (target.closest('a[href], button, input, select, textarea, label, summary, details, canvas, svg, [role="button"], [onclick]')) return;
+                    } else if (target.closest('a[href]')) {
+                        return;
+                    }
+                }
                 if (singleTapLookup && emitWordAt(e.clientX, e.clientY)) return;
                 var ratio = e.clientX / (window.innerWidth || 1);
                 if (ratio < 0.30) {

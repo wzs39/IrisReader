@@ -82,6 +82,7 @@ private class FakeTextReaderGateway(
         opened: OpenedTextBook,
         chapterIndex: Int,
         epubStyle: EpubRenderStyle,
+        allowExternalHttpsOnce: Boolean,
     ): ChapterRenderContent = ChapterRenderContent.Txt(
         chapterIndex = chapterIndex,
         title = "第${chapterIndex + 1}章",

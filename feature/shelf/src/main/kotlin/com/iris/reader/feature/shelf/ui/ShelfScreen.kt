@@ -45,8 +45,10 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -103,8 +105,15 @@ fun ShelfScreen(
     var managingBook by remember { mutableStateOf<Book?>(null) }
 
     LaunchedEffect(viewModel) {
-        viewModel.messages.collect { msg ->
-            snackbarHostState.showSnackbar(msg)
+        viewModel.notifications.collect { event ->
+            val result = snackbarHostState.showSnackbar(
+                message = event.message,
+                actionLabel = event.actionLabel,
+                duration = if (event.openBook != null) SnackbarDuration.Long else SnackbarDuration.Short,
+            )
+            if (result == SnackbarResult.ActionPerformed && event.openBook != null) {
+                onBookClick(event.openBook)
+            }
         }
     }
 

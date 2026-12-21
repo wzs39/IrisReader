@@ -9,6 +9,7 @@ import java.nio.charset.StandardCharsets
 sealed interface EpubRoute {
     data class Chapter(val spineIndex: Int) : EpubRoute
     data class Font(val fileName: String) : EpubRoute
+    data class WebLib(val assetName: String) : EpubRoute
     data class BookResource(val normalizedPath: String) : EpubRoute
     data class Blocked(val statusCode: Int = 403, val reason: String) : EpubRoute
 }
@@ -17,8 +18,11 @@ object EpubVirtualHostRouter {
     const val VIRTUAL_HOST: String = EpubCssSanitizer.LOCAL_VIRTUAL_HOST
     const val ORIGIN: String = "https://$VIRTUAL_HOST"
 
+    private val SAFE_WEB_LIB_NAME = Regex("^[A-Za-z0-9._-]+$")
+
     fun chapterUrl(spineIndex: Int): String = "$ORIGIN/chapter/$spineIndex"
     fun fontUrl(fileName: String): String = "$ORIGIN/fonts/$fileName"
+    fun webLibUrl(assetName: String): String = "$ORIGIN/libs/$assetName"
     fun bookResourceUrl(normalizedPath: String): String = "$ORIGIN/book/${normalizedPath.trimStart('/')}"
 
     fun routeUri(uri: Uri): EpubRoute = route(
@@ -73,6 +77,21 @@ object EpubVirtualHostRouter {
                 }
             }
 
+            decodedPath.startsWith("/libs/") -> {
+                val assetName = decodedPath.removePrefix("/libs/")
+                if (
+                    assetName.isNotEmpty() &&
+                    !assetName.contains('/') &&
+                    !assetName.contains('\\') &&
+                    !assetName.contains("..") &&
+                    SAFE_WEB_LIB_NAME.matches(assetName)
+                ) {
+                    EpubRoute.WebLib(assetName)
+                } else {
+                    EpubRoute.Blocked(reason = "Invalid web lib path: $assetName")
+                }
+            }
+
             decodedPath.startsWith("/book/") -> {
                 val subPath = decodedPath.removePrefix("/book/")
                 val normalized = EpubPathResolver.resolveRelative("", subPath)
@@ -93,6 +112,18 @@ object EpubVirtualHostRouter {
         "ttc" -> "font/collection"
         "woff2" -> "font/woff2"
         "woff" -> "font/woff"
+        else -> "application/octet-stream"
+    }
+
+    fun webLibMimeType(assetName: String): String = when (assetName.substringAfterLast('.', "").lowercase()) {
+        "css" -> "text/css"
+        "js", "mjs" -> "application/javascript"
+        "json" -> "application/json"
+        "svg" -> "image/svg+xml"
+        "woff2" -> "font/woff2"
+        "woff" -> "font/woff"
+        "ttf" -> "font/ttf"
+        "otf" -> "font/otf"
         else -> "application/octet-stream"
     }
 

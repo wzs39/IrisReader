@@ -314,6 +314,10 @@ fun TextReaderScreen(
                             onInternalLinkJump = viewModel::jumpFromInternalLink,
                             onWordTap = { event, _ -> viewModel.onWordTapped(event) },
                             singleTapWordLookup = state.singleTapWordLookup,
+                            allowInteractiveControls = content.allowInteractiveControls,
+                            forceSmoothScroll = content.forceSmoothScroll,
+                            allowExternalHttpsOnce = state.allowExternalHttpsOnce,
+                            fragmentJumpNonce = state.fragmentJumpNonce,
                         )
                     }
 
@@ -348,6 +352,30 @@ fun TextReaderScreen(
                         )
                     }
                 }
+            }
+        }
+
+        // External CDN consent pill (standalone HTML only)
+        if (state.hasExternalCdnRefs && !state.allowExternalHttpsOnce) {
+            GlassHudSurface(
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .statusBarsPadding()
+                    .padding(top = if (state.hudVisible) 68.dp else 10.dp, start = 14.dp, end = 14.dp)
+                    .bounceClickable {
+                        if (!isEInkMode) haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        viewModel.allowExternalCdnForSession()
+                    },
+                shape = CircleShape,
+            ) {
+                Text(
+                    text = "此交互页含外部脚本（离线已拦截）· 允许本次只读加载",
+                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                    color = tokens.accent,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+                )
             }
         }
 
