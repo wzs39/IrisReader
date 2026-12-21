@@ -118,6 +118,25 @@ class ShelfViewModel @Inject constructor(
         }
     }
 
+    fun importImageFolderAsComic(treeUri: Uri) {
+        if (isImporting.value) return
+        viewModelScope.launch {
+            isImporting.value = true
+            try {
+                val result = safBookImporter.importImageFolderAsComic(treeUri)
+                if (result.imageCount <= 0) {
+                    _messages.tryEmit("该文件夹中未找到受支持的漫画图片")
+                } else {
+                    _messages.tryEmit("${result.summary.toUserMessage()}（共 ${result.imageCount} 页）")
+                }
+            } catch (err: Exception) {
+                _messages.tryEmit("导入图片文件夹失败：${err.message ?: "未知错误"}")
+            } finally {
+                isImporting.value = false
+            }
+        }
+    }
+
     fun updateEmojiTags(book: Book, tags: List<String>) {
         val cleaned = tags.map { it.trim() }.filter { it.isNotEmpty() }.distinct().take(2)
         viewModelScope.launch {

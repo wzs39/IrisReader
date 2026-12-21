@@ -15,6 +15,8 @@ import com.iris.reader.core.model.BookFormat
 import com.iris.reader.core.model.BookFormatResolver
 import com.iris.reader.core.model.FileFingerprint
 import com.iris.reader.feature.shelf.domain.CoverExtractionResult
+import com.iris.reader.feature.shelf.domain.FolderImageEntry
+import com.iris.reader.feature.shelf.domain.ImageFolderComicScanner
 import com.iris.reader.feature.shelf.domain.ImportCandidate
 import com.iris.reader.feature.shelf.domain.ImportSummary
 import com.iris.reader.feature.shelf.domain.ShelfImportCoordinator
@@ -35,6 +37,11 @@ class SafBookImporter @Inject constructor(
     @ApplicationContext private val context: Context,
     private val coordinator: ShelfImportCoordinator,
 ) {
+    data class ImageFolderImportResult(
+        val summary: ImportSummary,
+        val imageCount: Int,
+    )
+
     private val coverDir: File by lazy {
         File(context.filesDir, "covers").apply { mkdirs() }
     }
@@ -60,6 +67,87 @@ class SafBookImporter @Inject constructor(
         collectTreeCandidates(root, candidates, maxDepth = 6, currentDepth = 0)
         coordinator.importCandidates(candidates)
     }
+
+    suspend fun importImageFolderAsComic(treeUri: Uri): ImageFolderImportResult = withContext(Dispatchers.IO) {
+        persistReadPermission(treeUri)
+        val root = DocumentFile.fromTreeUri(context, treeUri)
+            ?: return@withContext ImageFolderImportResult(ImportSummary(), imageCount = 0)
+
+        val entries = mutableListOf<FolderImageEntry>()
+        val uriByPath = HashMap<String, Uri>()
+        collectImageFolderEntries(root, prefix = "", entries = entries, uriByPath = uriByPath, maxDepth = 8, currentDepth = 0)
+
+        val sorted = ImageFolderComicScanner.filterAndSort(entries)
+        if (sorted.isEmpty()) {
+            return@withContext ImageFolderImportResult(ImportSummary(), imageCount = 0)
+        }
+
+        val firstUri = uriByPath[sorted.first().relativePath]
+        val folderName = root.name?.takeIf { it.isNotBlank() } ?: "未命名漫画目录"
+        val candidate = ImageFolderComicScanner.buildSingleComicCandidate(
+            folderDisplayName = folderName,
+            treeUri = treeUri.toString(),
+            entries = sorted,
+            extractCover = { fp -> firstUri?.let { extractCoverFromImageUri(it, fp) } },
+        ) ?: return@withContext ImageFolderImportResult(ImportSummary(), imageCount = 0)
+
+        val summary = coordinator.importCandidates(listOf(candidate))
+        ImageFolderImportResult(summary = summary, imageCount = sorted.size)
+    }
+
+    private fun collectImageFolderEntries(
+        dir: DocumentFile,
+        prefix: String,
+        entries: MutableList<FolderImageEntry>,
+        uriByPath: MutableMap<String, Uri>,
+        maxDepth: Int,
+        currentDepth: Int,
+    ) {
+        if (currentDepth > maxDepth) return
+        val children = runCatching { dir.listFiles() }.getOrNull() ?: return
+        for (child in children) {
+            val name = child.name ?: continue
+            if (name.startsWith(".") || name.equals("__MACOSX", ignoreCase = true)) continue
+            val relPath = if (prefix.isEmpty()) name else "$prefix/$name"
+            if (child.isDirectory) {
+                collectImageFolderEntries(child, relPath, entries, uriByPath, maxDepth, currentDepth + 1)
+            } else if (child.isFile) {
+                entries.add(FolderImageEntry(relativePath = relPath, sizeBytes = child.length().coerceAtLeast(0L)))
+                uriByPath[relPath] = child.uri
+            }
+        }
+    }
+
+    private fun extractCoverFromImageUri(uri: Uri, fingerprint: String): CoverExtractionResult? = runCatching {
+        val maxBytes = 8 * 1024 * 1024
+        val bytes = context.contentResolver.openInputStream(uri)?.use { input ->
+            val out = ByteArrayOutputStream()
+            val buf = ByteArray(8 * 1024)
+            var total = 0
+            while (true) {
+                val n = input.read(buf)
+                if (n <= 0) break
+                total += n
+                if (total > maxBytes) return@runCatching null
+                out.write(buf, 0, n)
+            }
+            out.toByteArray()
+        } ?: return@runCatching null
+
+        val bitmap = decodeSampledBitmap(bytes, reqWidth = 420, reqHeight = 560) ?: return@runCatching null
+        val targetFile = File(coverDir, "$fingerprint.jpg")
+        try {
+            FileOutputStream(targetFile).use { out ->
+                bitmap.compress(Bitmap.CompressFormat.JPEG, 82, out)
+            }
+            CoverExtractionResult(
+                coverPath = targetFile.absolutePath,
+                dominantColorHex = extractDominantHex(bitmap),
+            )
+        } finally {
+            if (!bitmap.isRecycled) bitmap.recycle()
+        }
+    }.getOrNull()
 
     private fun collectTreeCandidates(
         dir: DocumentFile,

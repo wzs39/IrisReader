@@ -8,6 +8,8 @@ import com.iris.reader.engine.comic.progress.ComicProgressStore
 import com.iris.reader.engine.comic.progress.RoomComicProgressStore
 import com.iris.reader.engine.comic.repository.AndroidComicSourceOpener
 import com.iris.reader.engine.comic.repository.ComicSourceOpener
+import com.iris.reader.engine.comic.ui.ComicReaderGateway
+import com.iris.reader.engine.comic.ui.DefaultComicReaderGateway
 import dagger.Binds
 import dagger.Module
 import dagger.Provides
@@ -42,4 +44,8 @@ abstract class ComicEngineBindingsModule {
     @Binds
     @Singleton
     abstract fun bindComicSourceOpener(impl: AndroidComicSourceOpener): ComicSourceOpener
+
+    @Binds
+    @Singleton
+    abstract fun bindComicReaderGateway(impl: DefaultComicReaderGateway): ComicReaderGateway
 }

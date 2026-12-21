@@ -13,5 +13,5 @@ class ComicEngineDescriptor @Inject constructor() {
         BookFormat.ZIP,
         BookFormat.IMAGE_FOLDER,
     )
-    val isImplemented: Boolean = false
+    val isImplemented: Boolean = true
 }

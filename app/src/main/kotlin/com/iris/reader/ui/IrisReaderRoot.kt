@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.CreateNewFolder
+import androidx.compose.material.icons.rounded.PhotoLibrary
 import androidx.compose.material.icons.rounded.UploadFile
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -47,6 +48,8 @@ import com.iris.reader.core.ui.components.FloatingPillBottomBar
 import com.iris.reader.core.ui.components.IrisMainTab
 import com.iris.reader.core.ui.theme.LocalIrisTokens
 import com.iris.reader.core.ui.theme.bounceClickable
+import com.iris.reader.engine.comic.ui.ComicReaderScreen
+import com.iris.reader.engine.comic.ui.ComicReaderViewModel
 import com.iris.reader.engine.text.ui.TextReaderScreen
 import com.iris.reader.engine.text.ui.TextReaderViewModel
 import com.iris.reader.feature.ai.AiPlaceholderScreen
@@ -58,10 +61,12 @@ import com.iris.reader.feature.source.ExplorePlaceholderScreen
 private object IrisRoutes {
     const val MAIN = "main"
     const val TEXT_READER = "text_reader/{bookId}"
+    const val COMIC_READER = "comic_reader/{bookId}"
     const val READER = "reader/{bookId}"
     const val AI_PREVIEW = "ai_preview"
 
     fun textReader(bookId: String): String = "text_reader/${Uri.encode(bookId)}"
+    fun comicReader(bookId: String): String = "comic_reader/${Uri.encode(bookId)}"
     fun reader(bookId: String): String = "reader/${Uri.encode(bookId)}"
 }
 
@@ -115,6 +120,15 @@ fun IrisReaderRoot(
                 }
             }
 
+            val openComicFolderLauncher = rememberLauncherForActivityResult(
+                contract = ActivityResultContracts.OpenDocumentTree(),
+            ) { treeUri: Uri? ->
+                if (treeUri != null) {
+                    selectedTab = IrisMainTab.SHELF
+                    shelfViewModel.importImageFolderAsComic(treeUri)
+                }
+            }
+
             Box(modifier = Modifier.fillMaxSize()) {
                 when (selectedTab) {
                     IrisMainTab.SHELF -> ShelfScreen(
@@ -126,6 +140,10 @@ fun IrisReaderRoot(
                                 BookFormat.MARKDOWN,
                                 BookFormat.HTML,
                                 -> navController.navigate(IrisRoutes.textReader(book.id))
+                                BookFormat.CBZ,
+                                BookFormat.ZIP,
+                                BookFormat.IMAGE_FOLDER,
+                                -> navController.navigate(IrisRoutes.comicReader(book.id))
                                 else -> navController.navigate(IrisRoutes.reader(book.id))
                             }
                         },
@@ -176,7 +194,7 @@ fun IrisReaderRoot(
                                     modifier = Modifier.size(22.dp),
                                 )
                             },
-                            title = "导入本地文件",
+                            title = "导入单个本地文件",
                             subtitle = "TXT / EPUB / PDF / CBZ / ZIP / MD / HTML",
                             onClick = {
                                 showImportSheet = false
@@ -193,11 +211,28 @@ fun IrisReaderRoot(
                                     modifier = Modifier.size(22.dp),
                                 )
                             },
-                            title = "授权电子书文件夹",
-                            subtitle = "持久化 SAF 目录权限并自动扫描全部支持格式",
+                            title = "扫描书库目录",
+                            subtitle = "持久化目录权限并批量扫描全部电子书文件",
                             onClick = {
                                 showImportSheet = false
                                 openTreeLauncher.launch(null)
+                            },
+                        )
+
+                        ImportOptionRow(
+                            icon = {
+                                Icon(
+                                    imageVector = Icons.Rounded.PhotoLibrary,
+                                    contentDescription = null,
+                                    tint = tokens.accent,
+                                    modifier = Modifier.size(22.dp),
+                                )
+                            },
+                            title = "导入图片文件夹为单本漫画",
+                            subtitle = "持久化目录权限，自然排序图片并合并为单本漫画",
+                            onClick = {
+                                showImportSheet = false
+                                openComicFolderLauncher.launch(null)
                             },
                         )
 
@@ -213,6 +248,17 @@ fun IrisReaderRoot(
         ) {
             val viewModel: TextReaderViewModel = hiltViewModel()
             TextReaderScreen(
+                viewModel = viewModel,
+                onBack = { navController.popBackStack() },
+            )
+        }
+
+        composable(
+            route = IrisRoutes.COMIC_READER,
+            arguments = listOf(navArgument("bookId") { type = NavType.StringType }),
+        ) {
+            val viewModel: ComicReaderViewModel = hiltViewModel()
+            ComicReaderScreen(
                 viewModel = viewModel,
                 onBack = { navController.popBackStack() },
             )

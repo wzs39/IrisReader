@@ -188,7 +188,7 @@ fun ReaderPlaceholderScreen(
                 }
 
                 Text(
-                    text = "提示：PDF / 漫画格式将在 M2 / M3 阶段接入真实渲染引擎。",
+                    text = "提示：PDF 教材引擎将在 M3 阶段接入真实渲染、目录与重排。",
                     style = MaterialTheme.typography.bodySmall,
                     color = tokens.textSecondary,
                 )
