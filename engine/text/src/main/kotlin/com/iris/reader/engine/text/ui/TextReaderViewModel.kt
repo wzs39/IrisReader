@@ -19,7 +19,7 @@ import com.iris.reader.core.model.WordTapEvent
 import com.iris.reader.core.ui.theme.IrisColorTokens
 import com.iris.reader.engine.text.epub.EpubRenderStyle
 import com.iris.reader.engine.text.epub.EpubResource
-import com.iris.reader.engine.text.interaction.JumpBackStack
+import com.iris.reader.core.model.textJumpBackStack
 import com.iris.reader.core.ui.reader.PageTurnDirection
 import com.iris.reader.engine.text.repository.BookTocEntry
 import com.iris.reader.engine.text.repository.ChapterRenderContent
@@ -133,7 +133,7 @@ class TextReaderViewModel internal constructor(
 
     private val bookId: String = checkNotNull(savedStateHandle["bookId"])
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
-    private val jumpBackStack = JumpBackStack()
+    private val jumpBackStack = textJumpBackStack()
 
     private val _uiState = MutableStateFlow(TextReaderUiState())
     val uiState: StateFlow<TextReaderUiState> = _uiState.asStateFlow()

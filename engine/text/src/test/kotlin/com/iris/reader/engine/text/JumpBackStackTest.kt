@@ -1,7 +1,7 @@
 package com.iris.reader.engine.text
 
 import com.iris.reader.core.model.TextLocator
-import com.iris.reader.engine.text.interaction.JumpBackStack
+import com.iris.reader.core.model.textJumpBackStack
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -12,7 +12,7 @@ class JumpBackStackTest {
 
     @Test
     fun pushPopFollowsLifoAndDeduplicatesConsecutiveSamePosition() {
-        val stack = JumpBackStack(maxCapacity = 5)
+        val stack = textJumpBackStack(maxCapacity = 5)
         assertFalse(stack.canGoBack)
         assertNull(stack.pop())
 
@@ -34,7 +34,7 @@ class JumpBackStackTest {
 
     @Test
     fun evictsOldestEntryWhenCapacityExceeded() {
-        val stack = JumpBackStack(maxCapacity = 3)
+        val stack = textJumpBackStack(maxCapacity = 3)
         for (i in 0 until 5) {
             stack.push(TextLocator(chapterIndex = i, charOffset = i * 10))
         }
