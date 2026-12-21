@@ -10,6 +10,8 @@ import com.iris.reader.engine.pdf.repository.PdfRendererFactory
 import com.iris.reader.engine.pdf.repository.PdfSourceOpener
 import com.iris.reader.engine.pdf.text.PdfPageTextLayerProvider
 import com.iris.reader.engine.pdf.text.PdfTextWordExtractor
+import com.iris.reader.engine.pdf.ui.DefaultPdfReaderGateway
+import com.iris.reader.engine.pdf.ui.PdfReaderGateway
 import dagger.Binds
 import dagger.Module
 import dagger.Provides
@@ -45,4 +47,8 @@ abstract class PdfEngineBindingsModule {
     @Binds
     @Singleton
     abstract fun bindPdfRendererFactory(impl: AndroidPdfRendererFactory): PdfRendererFactory
+
+    @Binds
+    @Singleton
+    abstract fun bindPdfReaderGateway(impl: DefaultPdfReaderGateway): PdfReaderGateway
 }

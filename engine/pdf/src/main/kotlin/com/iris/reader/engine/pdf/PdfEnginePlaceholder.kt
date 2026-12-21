@@ -9,5 +9,5 @@ class PdfEngineDescriptor @Inject constructor() {
     val engineId: String = "engine.pdf"
     val displayName: String = "PDF Textbook Engine"
     val supportedFormats: Set<BookFormat> = setOf(BookFormat.PDF)
-    val isImplemented: Boolean = false
+    val isImplemented: Boolean = true
 }

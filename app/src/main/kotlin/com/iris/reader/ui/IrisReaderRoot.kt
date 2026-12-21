@@ -50,6 +50,8 @@ import com.iris.reader.core.ui.theme.LocalIrisTokens
 import com.iris.reader.core.ui.theme.bounceClickable
 import com.iris.reader.engine.comic.ui.ComicReaderScreen
 import com.iris.reader.engine.comic.ui.ComicReaderViewModel
+import com.iris.reader.engine.pdf.ui.PdfReaderScreen
+import com.iris.reader.engine.pdf.ui.PdfReaderViewModel
 import com.iris.reader.engine.text.ui.TextReaderScreen
 import com.iris.reader.engine.text.ui.TextReaderViewModel
 import com.iris.reader.feature.ai.AiPlaceholderScreen
@@ -62,11 +64,13 @@ private object IrisRoutes {
     const val MAIN = "main"
     const val TEXT_READER = "text_reader/{bookId}"
     const val COMIC_READER = "comic_reader/{bookId}"
+    const val PDF_READER = "pdf_reader/{bookId}"
     const val READER = "reader/{bookId}"
     const val AI_PREVIEW = "ai_preview"
 
     fun textReader(bookId: String): String = "text_reader/${Uri.encode(bookId)}"
     fun comicReader(bookId: String): String = "comic_reader/${Uri.encode(bookId)}"
+    fun pdfReader(bookId: String): String = "pdf_reader/${Uri.encode(bookId)}"
     fun reader(bookId: String): String = "reader/${Uri.encode(bookId)}"
 }
 
@@ -144,6 +148,7 @@ fun IrisReaderRoot(
                                 BookFormat.ZIP,
                                 BookFormat.IMAGE_FOLDER,
                                 -> navController.navigate(IrisRoutes.comicReader(book.id))
+                                BookFormat.PDF -> navController.navigate(IrisRoutes.pdfReader(book.id))
                                 else -> navController.navigate(IrisRoutes.reader(book.id))
                             }
                         },
@@ -259,6 +264,17 @@ fun IrisReaderRoot(
         ) {
             val viewModel: ComicReaderViewModel = hiltViewModel()
             ComicReaderScreen(
+                viewModel = viewModel,
+                onBack = { navController.popBackStack() },
+            )
+        }
+
+        composable(
+            route = IrisRoutes.PDF_READER,
+            arguments = listOf(navArgument("bookId") { type = NavType.StringType }),
+        ) {
+            val viewModel: PdfReaderViewModel = hiltViewModel()
+            PdfReaderScreen(
                 viewModel = viewModel,
                 onBack = { navController.popBackStack() },
             )

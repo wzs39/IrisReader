@@ -53,7 +53,9 @@ class AndroidPdfPageRenderer(
     private val tileCache: PdfMemoryTileCache<Bitmap> = PdfMemoryTileCache(
         maxSizeBytes = PdfMemoryTileCache.DEFAULT_MAX_BYTES,
         sizeOf = { bmp -> bmp.allocationByteCount.toLong() },
-        onEvict = { _, bmp -> if (!bmp.isRecycled) bmp.recycle() },
+        // On API 26+, NativeAllocationRegistry safely reclaims evicted bitmaps once Compose
+        // drops all frame references; calling recycle() here risks Canvas recycled-bitmap crashes.
+        onEvict = { _, _ -> },
     ),
 ) : PdfPageRenderer {
 
@@ -201,6 +203,6 @@ class AndroidPdfPageRenderer(
     }
 
     private companion object {
-        const val MAX_TILE_DIMENSION_PX = 2400
+        const val MAX_TILE_DIMENSION_PX = 2048
     }
 }
