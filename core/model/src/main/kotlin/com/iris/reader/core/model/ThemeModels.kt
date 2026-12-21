@@ -40,3 +40,17 @@ enum class ScreenOrientationLock {
     PORTRAIT,
     LANDSCAPE,
 }
+
+@Serializable
+enum class ComicReadingMode {
+    WEBTOON,
+    RTL,
+    LTR,
+}
+
+@Serializable
+enum class ComicCanvasBackground(val hexColor: Long) {
+    PURE_BLACK(0xFF000000L),
+    CHARCOAL(0xFF141414L),
+    LIGHT_GRAY(0xFFEAECEFL),
+}

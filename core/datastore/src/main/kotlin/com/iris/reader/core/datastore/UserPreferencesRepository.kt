@@ -8,6 +8,8 @@ import androidx.datastore.preferences.core.emptyPreferences
 import androidx.datastore.preferences.core.floatPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import com.iris.reader.core.model.AccentTheme
+import com.iris.reader.core.model.ComicCanvasBackground
+import com.iris.reader.core.model.ComicReadingMode
 import com.iris.reader.core.model.PageTurnMode
 import com.iris.reader.core.model.ReaderCanvasTheme
 import com.iris.reader.core.model.ReplaceRule
@@ -54,6 +56,11 @@ class UserPreferencesRepository @Inject constructor(
         val SCREEN_ORIENTATION_LOCK = stringPreferencesKey("screen_orientation_lock")
         val FOLLOW_SYSTEM_DARK_FOR_CANVAS = booleanPreferencesKey("follow_system_dark_for_canvas")
         val GLOBAL_REPLACE_RULES_JSON = stringPreferencesKey("global_replace_rules_json")
+        val COMIC_READING_MODE = stringPreferencesKey("comic_reading_mode")
+        val COMIC_AUTO_CROP_BORDERS = booleanPreferencesKey("comic_auto_crop_borders")
+        val COMIC_DUAL_PAGE_IN_LANDSCAPE = booleanPreferencesKey("comic_dual_page_in_landscape")
+        val COMIC_COVER_PAGE_OFFSET = booleanPreferencesKey("comic_cover_page_offset")
+        val COMIC_CANVAS_BACKGROUND = stringPreferencesKey("comic_canvas_background")
     }
 
     val preferences: Flow<UserPreferences> = dataStore.data
@@ -88,6 +95,11 @@ class UserPreferencesRepository @Inject constructor(
                 screenOrientationLock = prefs[Keys.SCREEN_ORIENTATION_LOCK].toEnumOrDefault(ScreenOrientationLock.SYSTEM),
                 followSystemDarkForCanvas = prefs[Keys.FOLLOW_SYSTEM_DARK_FOR_CANVAS] ?: true,
                 globalReplaceRulesJson = prefs[Keys.GLOBAL_REPLACE_RULES_JSON] ?: "[]",
+                comicReadingMode = prefs[Keys.COMIC_READING_MODE].toEnumOrDefault(ComicReadingMode.WEBTOON),
+                comicAutoCropBorders = prefs[Keys.COMIC_AUTO_CROP_BORDERS] ?: false,
+                comicDualPageInLandscape = prefs[Keys.COMIC_DUAL_PAGE_IN_LANDSCAPE] ?: true,
+                comicCoverPageOffset = prefs[Keys.COMIC_COVER_PAGE_OFFSET] ?: true,
+                comicCanvasBackground = prefs[Keys.COMIC_CANVAS_BACKGROUND].toEnumOrDefault(ComicCanvasBackground.PURE_BLACK),
             )
         }
 
@@ -193,6 +205,26 @@ class UserPreferencesRepository @Inject constructor(
 
     suspend fun setGlobalReplaceRules(rules: List<ReplaceRule>) {
         setGlobalReplaceRulesJson(json.encodeToString(rules))
+    }
+
+    suspend fun setComicReadingMode(mode: ComicReadingMode) {
+        dataStore.edit { it[Keys.COMIC_READING_MODE] = mode.name }
+    }
+
+    suspend fun setComicAutoCropBorders(enabled: Boolean) {
+        dataStore.edit { it[Keys.COMIC_AUTO_CROP_BORDERS] = enabled }
+    }
+
+    suspend fun setComicDualPageInLandscape(enabled: Boolean) {
+        dataStore.edit { it[Keys.COMIC_DUAL_PAGE_IN_LANDSCAPE] = enabled }
+    }
+
+    suspend fun setComicCoverPageOffset(enabled: Boolean) {
+        dataStore.edit { it[Keys.COMIC_COVER_PAGE_OFFSET] = enabled }
+    }
+
+    suspend fun setComicCanvasBackground(background: ComicCanvasBackground) {
+        dataStore.edit { it[Keys.COMIC_CANVAS_BACKGROUND] = background.name }
     }
 
     private inline fun <reified T : Enum<T>> String?.toEnumOrDefault(default: T): T {

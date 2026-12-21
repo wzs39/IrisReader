@@ -1,5 +1,7 @@
 package com.iris.reader.core.datastore
 
+import com.iris.reader.core.model.ComicCanvasBackground
+import com.iris.reader.core.model.ComicReadingMode
 import com.iris.reader.core.model.ReplaceRule
 import com.iris.reader.core.model.ScreenOrientationLock
 import kotlinx.serialization.encodeToString
@@ -68,5 +70,58 @@ class BookReaderOverrideStoreTest {
         assertNull(cleared.mergeHardLineBreaks)
         assertNull(cleared.screenOrientationLock)
         assertTrue(cleared.bookReplaceRules.isEmpty())
+    }
+
+    @Test
+    fun comicOverridesTakePrecedenceAndResetRestoresGlobalDefaults() {
+        val store = BookReaderOverrideStore(tempFolder.newFolder("overrides_comic"))
+        val globalPrefs = UserPreferences(
+            comicReadingMode = ComicReadingMode.WEBTOON,
+            comicAutoCropBorders = false,
+            comicDualPageInLandscape = true,
+            comicCoverPageOffset = true,
+            comicCanvasBackground = ComicCanvasBackground.PURE_BLACK,
+            screenOrientationLock = ScreenOrientationLock.SYSTEM,
+        )
+
+        store.updateOverride("comic-1") {
+            it.copy(
+                comicReadingMode = ComicReadingMode.RTL,
+                comicAutoCropBorders = true,
+                comicCanvasBackground = ComicCanvasBackground.CHARCOAL,
+                screenOrientationLock = ScreenOrientationLock.LANDSCAPE,
+            )
+        }
+
+        val overridden = store.resolveEffectiveComicSettings("comic-1", globalPrefs)
+        assertEquals(ComicReadingMode.RTL, overridden.readingMode)
+        assertTrue(overridden.autoCropBorders)
+        assertEquals(ComicCanvasBackground.CHARCOAL, overridden.canvasBackground)
+        assertEquals(ScreenOrientationLock.LANDSCAPE, overridden.screenOrientationLock)
+        // Unset comic fields fall back to global preferences
+        assertTrue(overridden.dualPageInLandscape)
+        assertTrue(overridden.coverPageOffset)
+
+        val generalResolved = store.resolveEffectiveSettings("comic-1", globalPrefs)
+        assertEquals(ComicReadingMode.RTL, generalResolved.comicReadingMode)
+        assertTrue(generalResolved.comicAutoCropBorders)
+        assertEquals(ComicCanvasBackground.CHARCOAL, generalResolved.comicCanvasBackground)
+
+        store.resetBookOverrides("comic-1")
+
+        val reset = store.resolveEffectiveComicSettings("comic-1", globalPrefs)
+        assertEquals(ComicReadingMode.WEBTOON, reset.readingMode)
+        assertFalse(reset.autoCropBorders)
+        assertTrue(reset.dualPageInLandscape)
+        assertTrue(reset.coverPageOffset)
+        assertEquals(ComicCanvasBackground.PURE_BLACK, reset.canvasBackground)
+        assertEquals(ScreenOrientationLock.SYSTEM, reset.screenOrientationLock)
+
+        val rawCleared = store.getOverride("comic-1")
+        assertNull(rawCleared.comicReadingMode)
+        assertNull(rawCleared.comicAutoCropBorders)
+        assertNull(rawCleared.comicDualPageInLandscape)
+        assertNull(rawCleared.comicCoverPageOffset)
+        assertNull(rawCleared.comicCanvasBackground)
     }
 }

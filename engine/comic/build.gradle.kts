@@ -30,6 +30,8 @@ kotlin {
 
 dependencies {
     implementation(projects.core.model)
+    implementation(projects.core.database)
+    implementation(projects.core.datastore)
 
     implementation(libs.hilt.android)
     ksp(libs.hilt.compiler)
@@ -40,4 +42,5 @@ dependencies {
     implementation(libs.androidx.documentfile)
 
     testImplementation(libs.junit)
+    testImplementation(libs.kotlinx.coroutines.test)
 }

@@ -1,6 +1,8 @@
 package com.iris.reader.core.datastore
 
 import com.iris.reader.core.model.AccentTheme
+import com.iris.reader.core.model.ComicCanvasBackground
+import com.iris.reader.core.model.ComicReadingMode
 import com.iris.reader.core.model.PageTurnMode
 import com.iris.reader.core.model.ReaderCanvasTheme
 import com.iris.reader.core.model.ScreenOrientationLock
@@ -29,4 +31,9 @@ data class UserPreferences(
     val screenOrientationLock: ScreenOrientationLock = ScreenOrientationLock.SYSTEM,
     val followSystemDarkForCanvas: Boolean = true,
     val globalReplaceRulesJson: String = "[]",
+    val comicReadingMode: ComicReadingMode = ComicReadingMode.WEBTOON,
+    val comicAutoCropBorders: Boolean = false,
+    val comicDualPageInLandscape: Boolean = true,
+    val comicCoverPageOffset: Boolean = true,
+    val comicCanvasBackground: ComicCanvasBackground = ComicCanvasBackground.PURE_BLACK,
 )

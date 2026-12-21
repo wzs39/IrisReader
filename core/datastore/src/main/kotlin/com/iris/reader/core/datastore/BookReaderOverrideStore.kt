@@ -1,5 +1,7 @@
 package com.iris.reader.core.datastore
 
+import com.iris.reader.core.model.ComicCanvasBackground
+import com.iris.reader.core.model.ComicReadingMode
 import com.iris.reader.core.model.ReplaceRule
 import com.iris.reader.core.model.ScreenOrientationLock
 import kotlinx.coroutines.flow.Flow
@@ -18,6 +20,11 @@ data class BookReaderOverride(
     val mergeHardLineBreaks: Boolean? = null,
     val screenOrientationLock: ScreenOrientationLock? = null,
     val bookReplaceRules: List<ReplaceRule> = emptyList(),
+    val comicReadingMode: ComicReadingMode? = null,
+    val comicAutoCropBorders: Boolean? = null,
+    val comicDualPageInLandscape: Boolean? = null,
+    val comicCoverPageOffset: Boolean? = null,
+    val comicCanvasBackground: ComicCanvasBackground? = null,
 )
 
 data class EffectiveBookReaderSettings(
@@ -30,6 +37,22 @@ data class EffectiveBookReaderSettings(
     val keepScreenOn: Boolean,
     val followSystemDarkForCanvas: Boolean,
     val combinedReplaceRules: List<ReplaceRule>,
+    val comicReadingMode: ComicReadingMode = ComicReadingMode.WEBTOON,
+    val comicAutoCropBorders: Boolean = false,
+    val comicDualPageInLandscape: Boolean = true,
+    val comicCoverPageOffset: Boolean = true,
+    val comicCanvasBackground: ComicCanvasBackground = ComicCanvasBackground.PURE_BLACK,
+)
+
+data class EffectiveComicReaderSettings(
+    val readingMode: ComicReadingMode,
+    val autoCropBorders: Boolean,
+    val dualPageInLandscape: Boolean,
+    val coverPageOffset: Boolean,
+    val canvasBackground: ComicCanvasBackground,
+    val screenOrientationLock: ScreenOrientationLock,
+    val volumeKeyPageTurn: Boolean,
+    val keepScreenOn: Boolean,
 )
 
 class BookReaderOverrideStore(
@@ -105,6 +128,28 @@ class BookReaderOverrideStore(
             keepScreenOn = globalPrefs.keepScreenOn,
             followSystemDarkForCanvas = globalPrefs.followSystemDarkForCanvas,
             combinedReplaceRules = scopedBookRules + globalRules,
+            comicReadingMode = override.comicReadingMode ?: globalPrefs.comicReadingMode,
+            comicAutoCropBorders = override.comicAutoCropBorders ?: globalPrefs.comicAutoCropBorders,
+            comicDualPageInLandscape = override.comicDualPageInLandscape ?: globalPrefs.comicDualPageInLandscape,
+            comicCoverPageOffset = override.comicCoverPageOffset ?: globalPrefs.comicCoverPageOffset,
+            comicCanvasBackground = override.comicCanvasBackground ?: globalPrefs.comicCanvasBackground,
+        )
+    }
+
+    fun resolveEffectiveComicSettings(
+        bookId: String,
+        globalPrefs: UserPreferences,
+    ): EffectiveComicReaderSettings {
+        val override = getOverride(bookId)
+        return EffectiveComicReaderSettings(
+            readingMode = override.comicReadingMode ?: globalPrefs.comicReadingMode,
+            autoCropBorders = override.comicAutoCropBorders ?: globalPrefs.comicAutoCropBorders,
+            dualPageInLandscape = override.comicDualPageInLandscape ?: globalPrefs.comicDualPageInLandscape,
+            coverPageOffset = override.comicCoverPageOffset ?: globalPrefs.comicCoverPageOffset,
+            canvasBackground = override.comicCanvasBackground ?: globalPrefs.comicCanvasBackground,
+            screenOrientationLock = override.screenOrientationLock ?: globalPrefs.screenOrientationLock,
+            volumeKeyPageTurn = globalPrefs.volumeKeyPageTurn,
+            keepScreenOn = globalPrefs.keepScreenOn,
         )
     }
 
