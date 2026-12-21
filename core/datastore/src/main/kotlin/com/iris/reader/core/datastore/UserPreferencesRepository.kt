@@ -11,6 +11,8 @@ import com.iris.reader.core.model.AccentTheme
 import com.iris.reader.core.model.ComicCanvasBackground
 import com.iris.reader.core.model.ComicReadingMode
 import com.iris.reader.core.model.PageTurnMode
+import com.iris.reader.core.model.PdfColorFilterMode
+import com.iris.reader.core.model.PdfReadingMode
 import com.iris.reader.core.model.ReaderCanvasTheme
 import com.iris.reader.core.model.ReplaceRule
 import com.iris.reader.core.model.ScreenOrientationLock
@@ -61,6 +63,10 @@ class UserPreferencesRepository @Inject constructor(
         val COMIC_DUAL_PAGE_IN_LANDSCAPE = booleanPreferencesKey("comic_dual_page_in_landscape")
         val COMIC_COVER_PAGE_OFFSET = booleanPreferencesKey("comic_cover_page_offset")
         val COMIC_CANVAS_BACKGROUND = stringPreferencesKey("comic_canvas_background")
+        val PDF_READING_MODE = stringPreferencesKey("pdf_reading_mode")
+        val PDF_COLOR_FILTER_MODE = stringPreferencesKey("pdf_color_filter_mode")
+        val PDF_FOLLOW_SYSTEM_DARK_FILTER = booleanPreferencesKey("pdf_follow_system_dark_filter")
+        val PDF_DUAL_COLUMN_OVERLAP = floatPreferencesKey("pdf_dual_column_overlap")
     }
 
     val preferences: Flow<UserPreferences> = dataStore.data
@@ -100,6 +106,10 @@ class UserPreferencesRepository @Inject constructor(
                 comicDualPageInLandscape = prefs[Keys.COMIC_DUAL_PAGE_IN_LANDSCAPE] ?: true,
                 comicCoverPageOffset = prefs[Keys.COMIC_COVER_PAGE_OFFSET] ?: true,
                 comicCanvasBackground = prefs[Keys.COMIC_CANVAS_BACKGROUND].toEnumOrDefault(ComicCanvasBackground.PURE_BLACK),
+                pdfReadingMode = prefs[Keys.PDF_READING_MODE].toEnumOrDefault(PdfReadingMode.ORIGINAL),
+                pdfColorFilterMode = prefs[Keys.PDF_COLOR_FILTER_MODE].toEnumOrDefault(PdfColorFilterMode.ORIGINAL),
+                pdfFollowSystemDarkFilter = prefs[Keys.PDF_FOLLOW_SYSTEM_DARK_FILTER] ?: true,
+                pdfDualColumnOverlap = (prefs[Keys.PDF_DUAL_COLUMN_OVERLAP] ?: 0.10f).coerceIn(0f, 0.35f),
             )
         }
 
@@ -225,6 +235,22 @@ class UserPreferencesRepository @Inject constructor(
 
     suspend fun setComicCanvasBackground(background: ComicCanvasBackground) {
         dataStore.edit { it[Keys.COMIC_CANVAS_BACKGROUND] = background.name }
+    }
+
+    suspend fun setPdfReadingMode(mode: PdfReadingMode) {
+        dataStore.edit { it[Keys.PDF_READING_MODE] = mode.name }
+    }
+
+    suspend fun setPdfColorFilterMode(mode: PdfColorFilterMode) {
+        dataStore.edit { it[Keys.PDF_COLOR_FILTER_MODE] = mode.name }
+    }
+
+    suspend fun setPdfFollowSystemDarkFilter(enabled: Boolean) {
+        dataStore.edit { it[Keys.PDF_FOLLOW_SYSTEM_DARK_FILTER] = enabled }
+    }
+
+    suspend fun setPdfDualColumnOverlap(overlap: Float) {
+        dataStore.edit { it[Keys.PDF_DUAL_COLUMN_OVERLAP] = overlap.coerceIn(0f, 0.35f) }
     }
 
     private inline fun <reified T : Enum<T>> String?.toEnumOrDefault(default: T): T {

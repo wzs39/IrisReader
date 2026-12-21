@@ -2,6 +2,9 @@ package com.iris.reader.core.datastore
 
 import com.iris.reader.core.model.ComicCanvasBackground
 import com.iris.reader.core.model.ComicReadingMode
+import com.iris.reader.core.model.PdfColorFilterMode
+import com.iris.reader.core.model.PdfOddEvenCropProfile
+import com.iris.reader.core.model.PdfReadingMode
 import com.iris.reader.core.model.ReplaceRule
 import com.iris.reader.core.model.ScreenOrientationLock
 import kotlinx.coroutines.flow.Flow
@@ -25,6 +28,10 @@ data class BookReaderOverride(
     val comicDualPageInLandscape: Boolean? = null,
     val comicCoverPageOffset: Boolean? = null,
     val comicCanvasBackground: ComicCanvasBackground? = null,
+    val pdfReadingMode: PdfReadingMode? = null,
+    val pdfColorFilterMode: PdfColorFilterMode? = null,
+    val pdfCustomOddEvenCrop: PdfOddEvenCropProfile? = null,
+    val pdfDualColumnOverlap: Float? = null,
 )
 
 data class EffectiveBookReaderSettings(
@@ -50,6 +57,17 @@ data class EffectiveComicReaderSettings(
     val dualPageInLandscape: Boolean,
     val coverPageOffset: Boolean,
     val canvasBackground: ComicCanvasBackground,
+    val screenOrientationLock: ScreenOrientationLock,
+    val volumeKeyPageTurn: Boolean,
+    val keepScreenOn: Boolean,
+)
+
+data class EffectivePdfReaderSettings(
+    val readingMode: PdfReadingMode,
+    val colorFilterMode: PdfColorFilterMode,
+    val followSystemDarkFilter: Boolean,
+    val customOddEvenCrop: PdfOddEvenCropProfile?,
+    val dualColumnOverlap: Float,
     val screenOrientationLock: ScreenOrientationLock,
     val volumeKeyPageTurn: Boolean,
     val keepScreenOn: Boolean,
@@ -147,6 +165,23 @@ class BookReaderOverrideStore(
             dualPageInLandscape = override.comicDualPageInLandscape ?: globalPrefs.comicDualPageInLandscape,
             coverPageOffset = override.comicCoverPageOffset ?: globalPrefs.comicCoverPageOffset,
             canvasBackground = override.comicCanvasBackground ?: globalPrefs.comicCanvasBackground,
+            screenOrientationLock = override.screenOrientationLock ?: globalPrefs.screenOrientationLock,
+            volumeKeyPageTurn = globalPrefs.volumeKeyPageTurn,
+            keepScreenOn = globalPrefs.keepScreenOn,
+        )
+    }
+
+    fun resolveEffectivePdfSettings(
+        bookId: String,
+        globalPrefs: UserPreferences,
+    ): EffectivePdfReaderSettings {
+        val override = getOverride(bookId)
+        return EffectivePdfReaderSettings(
+            readingMode = override.pdfReadingMode ?: globalPrefs.pdfReadingMode,
+            colorFilterMode = override.pdfColorFilterMode ?: globalPrefs.pdfColorFilterMode,
+            followSystemDarkFilter = globalPrefs.pdfFollowSystemDarkFilter,
+            customOddEvenCrop = override.pdfCustomOddEvenCrop,
+            dualColumnOverlap = (override.pdfDualColumnOverlap ?: globalPrefs.pdfDualColumnOverlap).coerceIn(0f, 0.35f),
             screenOrientationLock = override.screenOrientationLock ?: globalPrefs.screenOrientationLock,
             volumeKeyPageTurn = globalPrefs.volumeKeyPageTurn,
             keepScreenOn = globalPrefs.keepScreenOn,

@@ -2,6 +2,10 @@ package com.iris.reader.core.datastore
 
 import com.iris.reader.core.model.ComicCanvasBackground
 import com.iris.reader.core.model.ComicReadingMode
+import com.iris.reader.core.model.PdfColorFilterMode
+import com.iris.reader.core.model.PdfCropMargins
+import com.iris.reader.core.model.PdfOddEvenCropProfile
+import com.iris.reader.core.model.PdfReadingMode
 import com.iris.reader.core.model.ReplaceRule
 import com.iris.reader.core.model.ScreenOrientationLock
 import kotlinx.serialization.encodeToString
@@ -123,5 +127,50 @@ class BookReaderOverrideStoreTest {
         assertNull(rawCleared.comicDualPageInLandscape)
         assertNull(rawCleared.comicCoverPageOffset)
         assertNull(rawCleared.comicCanvasBackground)
+    }
+
+    @Test
+    fun pdfOverridesIncludingOddEvenCropTakePrecedenceAndResetCleanly() {
+        val store = BookReaderOverrideStore(tempFolder.newFolder("overrides_pdf"))
+        val globalPrefs = UserPreferences(
+            pdfReadingMode = PdfReadingMode.ORIGINAL,
+            pdfColorFilterMode = PdfColorFilterMode.ORIGINAL,
+            pdfFollowSystemDarkFilter = true,
+            pdfDualColumnOverlap = 0.10f,
+        )
+        val customCrop = PdfOddEvenCropProfile(
+            oddMargins = PdfCropMargins(0.12f, 0.08f, 0.94f, 0.92f),
+            evenMargins = PdfCropMargins(0.06f, 0.08f, 0.88f, 0.92f),
+        )
+
+        store.updateOverride("pdf-1") {
+            it.copy(
+                pdfReadingMode = PdfReadingMode.DUAL_COLUMN,
+                pdfColorFilterMode = PdfColorFilterMode.NIGHT_SOFT_INVERT,
+                pdfCustomOddEvenCrop = customCrop,
+                pdfDualColumnOverlap = 0.16f,
+            )
+        }
+
+        val overridden = store.resolveEffectivePdfSettings("pdf-1", globalPrefs)
+        assertEquals(PdfReadingMode.DUAL_COLUMN, overridden.readingMode)
+        assertEquals(PdfColorFilterMode.NIGHT_SOFT_INVERT, overridden.colorFilterMode)
+        assertEquals(customCrop, overridden.customOddEvenCrop)
+        assertEquals(0.16f, overridden.dualColumnOverlap, 0.0001f)
+        assertTrue(overridden.followSystemDarkFilter)
+
+        store.resetBookOverrides("pdf-1")
+
+        val reset = store.resolveEffectivePdfSettings("pdf-1", globalPrefs)
+        assertEquals(PdfReadingMode.ORIGINAL, reset.readingMode)
+        assertEquals(PdfColorFilterMode.ORIGINAL, reset.colorFilterMode)
+        assertNull(reset.customOddEvenCrop)
+        assertEquals(0.10f, reset.dualColumnOverlap, 0.0001f)
+
+        val rawCleared = store.getOverride("pdf-1")
+        assertNull(rawCleared.pdfReadingMode)
+        assertNull(rawCleared.pdfColorFilterMode)
+        assertNull(rawCleared.pdfCustomOddEvenCrop)
+        assertNull(rawCleared.pdfDualColumnOverlap)
     }
 }

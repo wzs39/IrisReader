@@ -4,6 +4,8 @@ import com.iris.reader.core.model.AccentTheme
 import com.iris.reader.core.model.ComicCanvasBackground
 import com.iris.reader.core.model.ComicReadingMode
 import com.iris.reader.core.model.PageTurnMode
+import com.iris.reader.core.model.PdfColorFilterMode
+import com.iris.reader.core.model.PdfReadingMode
 import com.iris.reader.core.model.ReaderCanvasTheme
 import com.iris.reader.core.model.ScreenOrientationLock
 import com.iris.reader.core.model.ShelfViewMode
@@ -36,4 +38,8 @@ data class UserPreferences(
     val comicDualPageInLandscape: Boolean = true,
     val comicCoverPageOffset: Boolean = true,
     val comicCanvasBackground: ComicCanvasBackground = ComicCanvasBackground.PURE_BLACK,
+    val pdfReadingMode: PdfReadingMode = PdfReadingMode.ORIGINAL,
+    val pdfColorFilterMode: PdfColorFilterMode = PdfColorFilterMode.ORIGINAL,
+    val pdfFollowSystemDarkFilter: Boolean = true,
+    val pdfDualColumnOverlap: Float = 0.10f,
 )

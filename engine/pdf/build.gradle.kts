@@ -8,6 +8,22 @@ plugins {
     alias(libs.plugins.hilt)
 }
 
+val pdfboxTestAssets by configurations.creating {
+    isTransitive = false
+}
+
+val pdfboxTestResourcesDir = layout.buildDirectory.dir("generated/pdfboxTestResources")
+val extractPdfBoxTestResources by tasks.registering(Sync::class) {
+    from(provider { pdfboxTestAssets.files.map { zipTree(it) } }) {
+        include("assets/com/tom_roush/pdfbox/resources/**")
+        eachFile {
+            path = path.removePrefix("assets/")
+        }
+        includeEmptyDirs = false
+    }
+    into(pdfboxTestResourcesDir)
+}
+
 android {
     namespace = "com.iris.reader.engine.pdf"
     compileSdk = 35
@@ -21,10 +37,15 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
 
+    sourceSets.getByName("test").resources.srcDir(pdfboxTestResourcesDir)
+
     testOptions {
         unitTests.isReturnDefaultValues = true
     }
 }
+
+tasks.matching { it.name.startsWith("process") && it.name.endsWith("UnitTestJavaRes") }
+    .configureEach { dependsOn(extractPdfBoxTestResources) }
 
 kotlin {
     compilerOptions {
@@ -34,6 +55,8 @@ kotlin {
 
 dependencies {
     implementation(projects.core.model)
+    implementation(projects.core.database)
+    implementation(projects.core.datastore)
 
     implementation(libs.hilt.android)
     ksp(libs.hilt.compiler)
@@ -42,5 +65,9 @@ dependencies {
     implementation(libs.kotlinx.serialization.json)
     implementation(libs.pdfbox.android)
 
+    pdfboxTestAssets(libs.pdfbox.android)
+
     testImplementation(libs.junit)
+    testImplementation(libs.kotlinx.coroutines.test)
+    testImplementation(libs.datastore.preferences)
 }
