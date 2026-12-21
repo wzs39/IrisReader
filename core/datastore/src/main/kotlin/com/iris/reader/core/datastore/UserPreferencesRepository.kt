@@ -10,6 +10,7 @@ import androidx.datastore.preferences.core.stringPreferencesKey
 import com.iris.reader.core.model.AccentTheme
 import com.iris.reader.core.model.ComicCanvasBackground
 import com.iris.reader.core.model.ComicReadingMode
+import com.iris.reader.core.model.OcrScript
 import com.iris.reader.core.model.PageTurnMode
 import com.iris.reader.core.model.PdfColorFilterMode
 import com.iris.reader.core.model.PdfReadingMode
@@ -67,6 +68,9 @@ class UserPreferencesRepository @Inject constructor(
         val PDF_COLOR_FILTER_MODE = stringPreferencesKey("pdf_color_filter_mode")
         val PDF_FOLLOW_SYSTEM_DARK_FILTER = booleanPreferencesKey("pdf_follow_system_dark_filter")
         val PDF_DUAL_COLUMN_OVERLAP = floatPreferencesKey("pdf_dual_column_overlap")
+        val TRANSLATION_TARGET_LANGUAGE = stringPreferencesKey("translation_target_language")
+        val OCR_SCRIPT = stringPreferencesKey("ocr_script")
+        val AUTO_TRANSLATE_ON_LOOKUP_MISS = booleanPreferencesKey("auto_translate_on_lookup_miss")
     }
 
     val preferences: Flow<UserPreferences> = dataStore.data
@@ -110,6 +114,9 @@ class UserPreferencesRepository @Inject constructor(
                 pdfColorFilterMode = prefs[Keys.PDF_COLOR_FILTER_MODE].toEnumOrDefault(PdfColorFilterMode.ORIGINAL),
                 pdfFollowSystemDarkFilter = prefs[Keys.PDF_FOLLOW_SYSTEM_DARK_FILTER] ?: true,
                 pdfDualColumnOverlap = (prefs[Keys.PDF_DUAL_COLUMN_OVERLAP] ?: 0.10f).coerceIn(0f, 0.35f),
+                translationTargetLanguage = prefs[Keys.TRANSLATION_TARGET_LANGUAGE]?.takeIf { it.isNotBlank() } ?: "zh",
+                ocrScript = prefs[Keys.OCR_SCRIPT].toEnumOrDefault(OcrScript.CHINESE),
+                autoTranslateOnLookupMiss = prefs[Keys.AUTO_TRANSLATE_ON_LOOKUP_MISS] ?: true,
             )
         }
 
@@ -251,6 +258,19 @@ class UserPreferencesRepository @Inject constructor(
 
     suspend fun setPdfDualColumnOverlap(overlap: Float) {
         dataStore.edit { it[Keys.PDF_DUAL_COLUMN_OVERLAP] = overlap.coerceIn(0f, 0.35f) }
+    }
+
+    suspend fun setTranslationTargetLanguage(langCode: String) {
+        val cleaned = langCode.trim().ifEmpty { "zh" }
+        dataStore.edit { it[Keys.TRANSLATION_TARGET_LANGUAGE] = cleaned }
+    }
+
+    suspend fun setOcrScript(script: OcrScript) {
+        dataStore.edit { it[Keys.OCR_SCRIPT] = script.name }
+    }
+
+    suspend fun setAutoTranslateOnLookupMiss(enabled: Boolean) {
+        dataStore.edit { it[Keys.AUTO_TRANSLATE_ON_LOOKUP_MISS] = enabled }
     }
 
     private inline fun <reified T : Enum<T>> String?.toEnumOrDefault(default: T): T {

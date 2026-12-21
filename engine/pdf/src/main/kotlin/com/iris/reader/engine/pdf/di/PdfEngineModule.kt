@@ -1,7 +1,7 @@
 package com.iris.reader.engine.pdf.di
 
+import com.iris.reader.engine.pdf.ocr.DelegatingPdfRegionalOcrEngine
 import com.iris.reader.engine.pdf.ocr.PdfRegionalOcrEngine
-import com.iris.reader.engine.pdf.ocr.UnavailablePdfRegionalOcrEngine
 import com.iris.reader.engine.pdf.progress.PdfProgressStore
 import com.iris.reader.engine.pdf.progress.RoomPdfProgressStore
 import com.iris.reader.engine.pdf.repository.AndroidPdfRendererFactory
@@ -38,7 +38,7 @@ abstract class PdfEngineBindingsModule {
 
     @Binds
     @Singleton
-    abstract fun bindPdfRegionalOcrEngine(impl: UnavailablePdfRegionalOcrEngine): PdfRegionalOcrEngine
+    abstract fun bindPdfRegionalOcrEngine(impl: DelegatingPdfRegionalOcrEngine): PdfRegionalOcrEngine
 
     @Binds
     @Singleton

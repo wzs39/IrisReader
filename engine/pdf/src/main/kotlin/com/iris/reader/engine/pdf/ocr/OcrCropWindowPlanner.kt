@@ -12,9 +12,15 @@ data class OcrCropWindow(
     val top: Float,
     val right: Float,
     val bottom: Float,
+    val tapNormX: Float = (left + right) * 0.5f,
+    val tapNormY: Float = (top + bottom) * 0.5f,
 ) {
     val width: Float get() = (right - left).coerceAtLeast(0f)
     val height: Float get() = (bottom - top).coerceAtLeast(0f)
+    val localTapX: Float
+        get() = if (width > 0f) ((tapNormX - left) / width).coerceIn(0f, 1f) else 0.5f
+    val localTapY: Float
+        get() = if (height > 0f) ((tapNormY - top) / height).coerceIn(0f, 1f) else 0.5f
 }
 
 data class OcrWordHit(
@@ -73,6 +79,8 @@ object OcrCropWindowPlanner {
             top = top,
             right = (left + safeW).coerceAtMost(1f),
             bottom = (top + safeH).coerceAtMost(1f),
+            tapNormX = cx,
+            tapNormY = cy,
         )
     }
 

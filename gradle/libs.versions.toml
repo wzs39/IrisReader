@@ -23,6 +23,9 @@ leakcanary = "2.14"
 jsoup = "1.18.1"
 commonmark = "0.22.0"
 pdfboxAndroid = "2.0.27.0"
+mlkitTranslate = "17.0.3"
+mlkitLanguageId = "17.0.6"
+mlkitTextRecognition = "16.0.1"
 junit = "4.13.2"
 
 [libraries]
@@ -82,6 +85,13 @@ commonmark-ext-gfm-strikethrough = { group = "org.commonmark", name = "commonmar
 
 # PDF Parsing (Apache-2.0 license)
 pdfbox-android = { group = "com.tom-roush", name = "pdfbox-android", version.ref = "pdfboxAndroid" }
+
+# Offline ML Kit (bundled, zero GMS dependency)
+mlkit-translate = { group = "com.google.mlkit", name = "translate", version.ref = "mlkitTranslate" }
+mlkit-language-id = { group = "com.google.mlkit", name = "language-id", version.ref = "mlkitLanguageId" }
+mlkit-text-recognition = { group = "com.google.mlkit", name = "text-recognition", version.ref = "mlkitTextRecognition" }
+mlkit-text-recognition-chinese = { group = "com.google.mlkit", name = "text-recognition-chinese", version.ref = "mlkitTextRecognition" }
+mlkit-text-recognition-japanese = { group = "com.google.mlkit", name = "text-recognition-japanese", version.ref = "mlkitTextRecognition" }
 
 # Debug & Testing
 leakcanary-android = { group = "com.squareup.leakcanary", name = "leakcanary-android", version.ref = "leakcanary" }

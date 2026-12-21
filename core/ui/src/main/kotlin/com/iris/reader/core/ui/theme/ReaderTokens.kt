@@ -19,6 +19,9 @@ enum class HighlightColorKey(val key: String) {
     companion object {
         fun fromKey(key: String): HighlightColorKey =
             entries.firstOrNull { it.key.equals(key, ignoreCase = true) } ?: LEMON
+
+        fun fromIndex(index: Int): HighlightColorKey =
+            entries.getOrElse(index.coerceIn(0, entries.lastIndex)) { LEMON }
     }
 }
 
@@ -54,6 +57,8 @@ data class HighlightPalette(
     }
 
     fun colorFor(key: String): Color = colorFor(HighlightColorKey.fromKey(key))
+
+    fun colorAt(index: Int): Color = colorFor(HighlightColorKey.fromIndex(index))
 
     fun asMap(): Map<HighlightColorKey, Color> = mapOf(
         HighlightColorKey.LEMON to lemon,
@@ -94,6 +99,9 @@ data class IrisTokens(
     val highlightsLight: HighlightPalette = IrisColorTokens.mildlinerLight,
     val highlightsDark: HighlightPalette = IrisColorTokens.mildlinerDark,
 ) {
+    val mildlinerPalette: HighlightPalette
+        get() = if (isDark) highlightsDark else highlightsLight
+
     fun highlightFor(key: HighlightColorKey, darkCanvas: Boolean = isDark): Color =
         if (darkCanvas) highlightsDark.colorFor(key) else highlightsLight.colorFor(key)
 

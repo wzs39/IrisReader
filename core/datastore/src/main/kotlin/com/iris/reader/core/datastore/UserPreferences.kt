@@ -3,6 +3,7 @@ package com.iris.reader.core.datastore
 import com.iris.reader.core.model.AccentTheme
 import com.iris.reader.core.model.ComicCanvasBackground
 import com.iris.reader.core.model.ComicReadingMode
+import com.iris.reader.core.model.OcrScript
 import com.iris.reader.core.model.PageTurnMode
 import com.iris.reader.core.model.PdfColorFilterMode
 import com.iris.reader.core.model.PdfReadingMode
@@ -42,4 +43,7 @@ data class UserPreferences(
     val pdfColorFilterMode: PdfColorFilterMode = PdfColorFilterMode.ORIGINAL,
     val pdfFollowSystemDarkFilter: Boolean = true,
     val pdfDualColumnOverlap: Float = 0.10f,
+    val translationTargetLanguage: String = "zh",
+    val ocrScript: OcrScript = OcrScript.CHINESE,
+    val autoTranslateOnLookupMiss: Boolean = true,
 )
