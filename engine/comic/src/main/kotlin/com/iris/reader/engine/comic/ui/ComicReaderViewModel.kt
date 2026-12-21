@@ -4,14 +4,22 @@ import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.iris.reader.core.datastore.EffectiveComicReaderSettings
+import com.iris.reader.core.model.AnnotationType
 import com.iris.reader.core.model.Book
 import com.iris.reader.core.model.ComicCanvasBackground
 import com.iris.reader.core.model.ComicLocator
 import com.iris.reader.core.model.ComicReadingMode
 import com.iris.reader.core.model.LocatorJson
+import com.iris.reader.core.model.NoteAnnotation
+import com.iris.reader.core.model.ReaderStudyGateway
 import com.iris.reader.core.model.ScreenOrientationLock
 import com.iris.reader.core.ui.reader.PageTurnDirection
+import com.iris.reader.core.ui.study.NoOpReaderStudyGateway
+import com.iris.reader.core.ui.study.ReaderStudyCoordinator
+import com.iris.reader.core.ui.study.ReaderStudyUiState
 import com.iris.reader.engine.comic.interaction.ComicLongPressEvent
+import com.iris.reader.engine.comic.ocr.ComicPageOcrRecognizer
+import com.iris.reader.engine.comic.ocr.NoOpComicPageOcrRecognizer
 import com.iris.reader.engine.comic.repository.ComicPageResult
 import com.iris.reader.engine.comic.repository.OpenedComicSession
 import com.iris.reader.engine.comic.source.ComicPageDimensions
@@ -63,6 +71,7 @@ data class ComicReaderUiState(
     val activeSheet: ComicSheet? = null,
     val brightnessOverride: Float? = null,
     val activeLongPress: ComicLongPressEvent? = null,
+    val isRunningOcr: Boolean = false,
     val statusMessage: String? = null,
 )
 
@@ -70,12 +79,30 @@ data class ComicReaderUiState(
 class ComicReaderViewModel @Inject constructor(
     savedStateHandle: SavedStateHandle,
     private val gateway: ComicReaderGateway,
+    studyGateway: ReaderStudyGateway,
+    private val ocrRecognizer: ComicPageOcrRecognizer,
 ) : ViewModel() {
 
+    constructor(
+        savedStateHandle: SavedStateHandle,
+        gateway: ComicReaderGateway,
+    ) : this(savedStateHandle, gateway, NoOpReaderStudyGateway, NoOpComicPageOcrRecognizer)
+
     private val bookId: String = decodeBookId(savedStateHandle.get<String>("bookId").orEmpty())
+    private val routeLocator: ComicLocator? = savedStateHandle.get<String>("locator")
+        ?.takeIf { it.isNotBlank() }
+        ?.let { raw -> decodeBookId(raw) }
+        ?.let { decoded -> LocatorJson.decodeOrNull(decoded) as? ComicLocator }
 
     private val _uiState = MutableStateFlow(ComicReaderUiState())
     val uiState: StateFlow<ComicReaderUiState> = _uiState.asStateFlow()
+
+    val studyCoordinator = ReaderStudyCoordinator(
+        bookId = bookId,
+        studyGateway = studyGateway,
+        scope = viewModelScope,
+    )
+    val studyState: StateFlow<ReaderStudyUiState> = studyCoordinator.state
 
     private val _pageTurnCommands = MutableSharedFlow<PageTurnDirection>(extraBufferCapacity = 8)
     val pageTurnCommands: SharedFlow<PageTurnDirection> = _pageTurnCommands.asSharedFlow()
@@ -162,7 +189,7 @@ class ComicReaderViewModel @Inject constructor(
             }
 
             activeSession = session
-            val restoredLocator = LocatorJson.decodeOrNull(book.lastLocatorJson) as? ComicLocator
+            val restoredLocator = routeLocator ?: (LocatorJson.decodeOrNull(book.lastLocatorJson) as? ComicLocator)
             val initialPage = (restoredLocator?.pageIndex ?: 0).coerceIn(0, total - 1)
             val initialProgress = computeProgress(initialPage, total)
 
@@ -306,6 +333,49 @@ class ComicReaderViewModel @Inject constructor(
 
     fun dismissLongPressPin() {
         _uiState.update { it.copy(activeLongPress = null) }
+    }
+
+    fun openPinAnnotationEditor(event: ComicLongPressEvent) {
+        _uiState.update { it.copy(activeLongPress = null) }
+        studyCoordinator.openNewAnnotation(
+            excerpt = "第 ${event.locator.pageIndex + 1} 页图钉",
+            locator = event.locator,
+            type = AnnotationType.COMIC_PIN,
+        )
+    }
+
+    fun runRegionalOcrAtPin(event: ComicLongPressEvent) {
+        _uiState.update { it.copy(activeLongPress = null) }
+        val ready = _uiState.value.pageStates[event.pageIndex] as? ComicPageSlotState.Ready
+        if (ready == null) {
+            _uiState.update { it.copy(statusMessage = "当前页尚未加载完成，请稍后重试") }
+            return
+        }
+        viewModelScope.launch {
+            _uiState.update { it.copy(isRunningOcr = true) }
+            val hit = runCatching {
+                ocrRecognizer.recognizeAtPin(
+                    bookId = bookId,
+                    pageIndex = event.pageIndex,
+                    cachedFile = ready.page.cachedFile,
+                    dimensions = ready.page.dimensions,
+                    pinX = event.locator.pinX,
+                    pinY = event.locator.pinY,
+                )
+            }.getOrNull()
+            _uiState.update { it.copy(isRunningOcr = false) }
+            if (hit != null) {
+                studyCoordinator.lookupWord(hit)
+            } else {
+                _uiState.update { it.copy(statusMessage = "该区域未识别到文字，可直接贴图钉留言") }
+            }
+        }
+    }
+
+    fun jumpToNote(note: NoteAnnotation) {
+        val loc = note.locator as? ComicLocator ?: return
+        _uiState.update { it.copy(activeSheet = null, activeLongPress = null) }
+        jumpToPage(loc.pageIndex)
     }
 
     fun dismissStatusMessage() {

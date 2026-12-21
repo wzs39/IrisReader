@@ -37,9 +37,11 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextMeasurer
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
@@ -49,16 +51,20 @@ import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.iris.reader.core.model.NoteAnnotation
 import com.iris.reader.core.model.PageTurnMode
 import com.iris.reader.core.model.ReaderCanvasTheme
 import com.iris.reader.core.model.TextLocator
 import com.iris.reader.core.model.WordTapEvent
-import com.iris.reader.core.ui.theme.IrisColorTokens
-import com.iris.reader.core.ui.theme.IrisMotionSpec
-import com.iris.reader.core.ui.theme.LocalEInkMode
 import com.iris.reader.core.ui.reader.PageTurnDirection
 import com.iris.reader.core.ui.reader.ReadingGestureZone
 import com.iris.reader.core.ui.reader.TapZone
+import com.iris.reader.core.ui.theme.IrisColorTokens
+import com.iris.reader.core.ui.theme.IrisMotionSpec
+import com.iris.reader.core.ui.theme.LocalEInkMode
+import com.iris.reader.core.ui.theme.LocalIrisTokens
+import com.iris.reader.engine.text.interaction.TxtHighlightSpan
+import com.iris.reader.engine.text.interaction.TxtHighlightSpanMapper
 import com.iris.reader.engine.text.interaction.WordExtractor
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -248,6 +254,8 @@ fun TxtReaderCanvas(
     onWordTap: (WordTapEvent, Offset) -> Unit,
     modifier: Modifier = Modifier,
     singleTapWordLookup: Boolean = false,
+    chapterNotes: List<NoteAnnotation> = emptyList(),
+    onAnnotationTapped: (NoteAnnotation) -> Unit = {},
 ) {
     val isEInkMode = LocalEInkMode.current
     val effectiveMode = if (isEInkMode && pageTurnMode == PageTurnMode.SLIDE) {
@@ -260,6 +268,12 @@ fun TxtReaderCanvas(
     val density = LocalDensity.current
     val textMeasurer = rememberTextMeasurer()
     val scope = rememberCoroutineScope()
+
+    val chapterPlainText = remember(paragraphs) { paragraphs.joinToString("\n\n") }
+    val highlightSpans = remember(chapterPlainText, chapterIndex, chapterNotes) {
+        TxtHighlightSpanMapper.map(chapterPlainText, chapterIndex, chapterNotes)
+    }
+    val notesById = remember(chapterNotes) { chapterNotes.associateBy { it.id } }
 
     val bodyStyle = remember(fontFamily, fontSizeSp, lineHeightMultiplier, firstLineIndentEm, justifyText, palette.textPrimary) {
         TextStyle(
@@ -430,6 +444,10 @@ fun TxtReaderCanvas(
                         chapterIndex = chapterIndex,
                         globalStartOffset = globalStart,
                         singleTapWordLookup = singleTapWordLookup,
+                        highlightSpans = highlightSpans,
+                        notesById = notesById,
+                        isDarkCanvas = palette.isDark,
+                        onAnnotationTapped = onAnnotationTapped,
                         onTapZone = { tapOffset ->
                             when (ReadingGestureZone.classifyTapZone(tapOffset.x, viewportSize.width.toFloat())) {
                                 TapZone.CENTER_HUD -> onCenterTap()
@@ -553,6 +571,10 @@ fun TxtReaderCanvas(
                                 chapterIndex = chapterIndex,
                                 globalStartOffset = seg.globalStartOffset,
                                 singleTapWordLookup = singleTapWordLookup,
+                                highlightSpans = highlightSpans,
+                                notesById = notesById,
+                                isDarkCanvas = palette.isDark,
+                                onAnnotationTapped = onAnnotationTapped,
                                 onTapZone = { tapOffset ->
                                     when (ReadingGestureZone.classifyTapZone(tapOffset.x, viewportSize.width.toFloat())) {
                                         TapZone.PREVIOUS_PAGE -> turnByDirection(PageTurnDirection.PREVIOUS)
@@ -594,22 +616,58 @@ private fun SelectableWordText(
     chapterIndex: Int,
     globalStartOffset: Int,
     singleTapWordLookup: Boolean,
+    highlightSpans: List<TxtHighlightSpan>,
+    notesById: Map<String, NoteAnnotation>,
+    isDarkCanvas: Boolean,
+    onAnnotationTapped: (NoteAnnotation) -> Unit,
     onTapZone: (Offset) -> Unit,
     onWordTap: (WordTapEvent, Offset) -> Unit,
 ) {
+    val tokens = LocalIrisTokens.current
     var layoutResult by remember(text, style) { mutableStateOf<TextLayoutResult?>(null) }
+    val globalEnd = globalStartOffset + text.length
+    val localSpans = remember(highlightSpans, globalStartOffset, text.length) {
+        highlightSpans.filter { it.endOffset > globalStartOffset && it.startOffset < globalEnd }
+    }
+    val annotated = remember(text, localSpans, isDarkCanvas, tokens.isEInkMode) {
+        buildAnnotatedString {
+            append(text)
+            for (span in localSpans) {
+                val start = (span.startOffset - globalStartOffset).coerceIn(0, text.length)
+                val end = (span.endOffset - globalStartOffset).coerceIn(0, text.length)
+                if (start < end) {
+                    val bgColor = if (tokens.isEInkMode) {
+                        tokens.textPrimary.copy(alpha = 0.14f)
+                    } else {
+                        tokens.highlightFor(span.colorKey, darkCanvas = isDarkCanvas)
+                    }
+                    addStyle(SpanStyle(background = bgColor), start, end)
+                }
+            }
+        }
+    }
 
     Text(
-        text = text,
+        text = annotated,
         style = style,
         onTextLayout = { layoutResult = it },
         modifier = Modifier
             .fillMaxWidth()
-            .pointerInput(text, globalStartOffset, singleTapWordLookup) {
+            .pointerInput(text, globalStartOffset, singleTapWordLookup, localSpans, notesById) {
                 detectTapGestures(
                     onTap = { localPos ->
+                        val layout = layoutResult
+                        if (layout != null && !singleTapWordLookup && localSpans.isNotEmpty()) {
+                            val charIdx = layout.getOffsetForPosition(localPos)
+                            val globalIdx = globalStartOffset + charIdx
+                            val hitSpan = localSpans.firstOrNull { globalIdx in it.startOffset until it.endOffset }
+                            val hitNote = hitSpan?.let { notesById[it.noteId] }
+                            if (hitNote != null) {
+                                onAnnotationTapped(hitNote)
+                                return@detectTapGestures
+                            }
+                        }
                         if (singleTapWordLookup) {
-                            val layout = layoutResult
                             if (layout != null) {
                                 val charIdx = layout.getOffsetForPosition(localPos)
                                 val extracted = WordExtractor.extract(text, charIdx)

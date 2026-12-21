@@ -11,17 +11,22 @@ import com.iris.reader.core.model.Book
 import com.iris.reader.core.model.BookFormat
 import com.iris.reader.core.model.ImportedFont
 import com.iris.reader.core.model.LocatorJson
+import com.iris.reader.core.model.NoteAnnotation
 import com.iris.reader.core.model.PageTurnMode
 import com.iris.reader.core.model.ReaderCanvasTheme
+import com.iris.reader.core.model.ReaderStudyGateway
 import com.iris.reader.core.model.ReplaceRule
 import com.iris.reader.core.model.ScreenOrientationLock
 import com.iris.reader.core.model.TextLocator
 import com.iris.reader.core.model.WordTapEvent
+import com.iris.reader.core.model.textJumpBackStack
+import com.iris.reader.core.ui.reader.PageTurnDirection
+import com.iris.reader.core.ui.study.NoOpReaderStudyGateway
+import com.iris.reader.core.ui.study.ReaderStudyCoordinator
+import com.iris.reader.core.ui.study.ReaderStudyUiState
 import com.iris.reader.core.ui.theme.IrisColorTokens
 import com.iris.reader.engine.text.epub.EpubRenderStyle
 import com.iris.reader.engine.text.epub.EpubResource
-import com.iris.reader.core.model.textJumpBackStack
-import com.iris.reader.core.ui.reader.PageTurnDirection
 import com.iris.reader.engine.text.repository.BookTocEntry
 import com.iris.reader.engine.text.repository.ChapterRenderContent
 import com.iris.reader.engine.text.repository.OpenedTextBook
@@ -43,6 +48,7 @@ import kotlinx.serialization.decodeFromString
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import java.io.File
+import java.net.URLDecoder
 import java.util.UUID
 import javax.inject.Inject
 
@@ -133,17 +139,31 @@ class TextReaderViewModel internal constructor(
     savedStateHandle: SavedStateHandle,
     private val gateway: TextReaderGateway,
     private val clockMillis: () -> Long,
+    studyGateway: ReaderStudyGateway = NoOpReaderStudyGateway,
 ) : ViewModel() {
 
     @Inject
     constructor(
         savedStateHandle: SavedStateHandle,
         gateway: TextReaderGateway,
-    ) : this(savedStateHandle, gateway, System::currentTimeMillis)
+        studyGateway: ReaderStudyGateway,
+    ) : this(savedStateHandle, gateway, System::currentTimeMillis, studyGateway)
 
     private val bookId: String = checkNotNull(savedStateHandle["bookId"])
+    private val routeLocator: TextLocator? = savedStateHandle.get<String>("locator")
+        ?.takeIf { it.isNotBlank() }
+        ?.let { raw -> runCatching { URLDecoder.decode(raw, Charsets.UTF_8.name()) }.getOrDefault(raw) }
+        ?.let { decoded -> LocatorJson.decodeOrNull(decoded) as? TextLocator }
+
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
     private val jumpBackStack = textJumpBackStack()
+
+    val studyCoordinator = ReaderStudyCoordinator(
+        bookId = bookId,
+        studyGateway = studyGateway,
+        scope = viewModelScope,
+    )
+    val studyState: StateFlow<ReaderStudyUiState> = studyCoordinator.state
 
     private val _uiState = MutableStateFlow(TextReaderUiState())
     val uiState: StateFlow<TextReaderUiState> = _uiState.asStateFlow()
@@ -210,7 +230,7 @@ class TextReaderViewModel internal constructor(
                 val prefs = gateway.globalPreferences.first()
                 val effective = gateway.resolveEffectiveSettings(bookId, prefs)
                 val opened = gateway.openBook(book)
-                val savedLocator = LocatorJson.decodeOrNull(book.lastLocatorJson) as? TextLocator
+                val savedLocator = routeLocator ?: (LocatorJson.decodeOrNull(book.lastLocatorJson) as? TextLocator)
                 val maxIdx = (opened.totalChapters - 1).coerceAtLeast(0)
                 val initialChapter = (savedLocator?.chapterIndex ?: 0).coerceIn(0, maxIdx)
                 val initialOffset = (savedLocator?.charOffset ?: 0).coerceAtLeast(0)
@@ -340,10 +360,29 @@ class TextReaderViewModel internal constructor(
 
     fun onWordTapped(event: WordTapEvent) {
         _uiState.update { it.copy(activeWordTap = event) }
+        studyCoordinator.lookupWord(event)
     }
 
     fun dismissWordTap() {
         _uiState.update { it.copy(activeWordTap = null) }
+        studyCoordinator.dismissLookup()
+    }
+
+    fun openAnnotationById(noteId: String) {
+        val note = studyState.value.bookNotes.firstOrNull { it.id == noteId } ?: return
+        studyCoordinator.openEditAnnotation(note)
+    }
+
+    fun jumpToNote(note: NoteAnnotation) {
+        val loc = note.locator as? TextLocator ?: return
+        setSheet(null)
+        goToChapter(
+            index = loc.chapterIndex,
+            charOffset = loc.charOffset,
+            fragment = null,
+            pushCurrentToStack = true,
+            startAtLastPage = false,
+        )
     }
 
     fun onProgressChanged(charOffset: Int, chapterRatio: Float, snippet: String) {

@@ -64,8 +64,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
@@ -80,8 +82,11 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.iris.reader.core.model.PdfColorFilterMode
+import com.iris.reader.core.model.PdfLocator
 import com.iris.reader.core.model.PdfReadingMode
+import com.iris.reader.core.ui.components.AnnotationEditorSheet
 import com.iris.reader.core.ui.components.GlassHudSurface
+import com.iris.reader.core.ui.components.WordLookupBubble
 import com.iris.reader.core.ui.reader.LocalVolumeKeyRegistrar
 import com.iris.reader.core.ui.reader.ReaderSystemEffect
 import com.iris.reader.core.ui.reader.findActivity
@@ -105,6 +110,8 @@ fun PdfReaderScreen(
     modifier: Modifier = Modifier,
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
+    val studyState by viewModel.studyState.collectAsStateWithLifecycle()
+    val clipboardManager = LocalClipboardManager.current
     val tokens = LocalIrisTokens.current
     val isEInkMode = LocalEInkMode.current
     val systemDark = isSystemInDarkTheme()
@@ -182,6 +189,11 @@ fun PdfReaderScreen(
         snackbarHostState.showSnackbar(msg)
         viewModel.dismissStatusMessage()
     }
+    LaunchedEffect(studyState.toastMessage) {
+        val msg = studyState.toastMessage ?: return@LaunchedEffect
+        snackbarHostState.showSnackbar(msg)
+        viewModel.studyCoordinator.consumeToast()
+    }
 
     var clockText by remember { mutableStateOf(formatPdfClock()) }
     LaunchedEffect(Unit) {
@@ -253,6 +265,11 @@ fun PdfReaderScreen(
 
             PdfLoadPhase.Ready -> {
                 val totalPages = state.metadata?.pageCount ?: 0
+                val pageNotes = remember(studyState.bookNotes, state.currentPageIndex) {
+                    studyState.bookNotes.filter {
+                        (it.locator as? PdfLocator)?.pageIndex == state.currentPageIndex
+                    }
+                }
                 PdfReaderCanvas(
                     pageIndex = state.currentPageIndex,
                     subViewportIndex = state.currentSubViewportIndex,
@@ -273,6 +290,8 @@ fun PdfReaderScreen(
                         if (!isEInkMode) haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                         viewModel.onPageCoordinateTap(p, nx, ny, sx, sy)
                     },
+                    pageNotes = pageNotes,
+                    onAnnotationTapped = viewModel.studyCoordinator::openEditAnnotation,
                 )
 
                 if (!state.hudVisible) {
@@ -330,8 +349,8 @@ fun PdfReaderScreen(
             }
         }
 
-        // Word tap placeholder bubble
-        state.activeWordTap?.let { tapEvent ->
+        // Real StarDict + ML Kit WordLookupBubble
+        studyState.lookupBubble?.let { bubbleState ->
             Box(
                 modifier = Modifier
                     .fillMaxSize()
@@ -339,40 +358,57 @@ fun PdfReaderScreen(
                         interactionSource = remember { MutableInteractionSource() },
                         indication = null,
                         onClick = viewModel::dismissWordTap,
+                    )
+                    .padding(horizontal = 16.dp, vertical = 96.dp),
+                contentAlignment = Alignment.BottomCenter,
+            ) {
+                WordLookupBubble(
+                    state = bubbleState,
+                    onDismiss = viewModel::dismissWordTap,
+                    onToggleSaveVocab = viewModel.studyCoordinator::toggleSaveVocabulary,
+                    onTranslateSentence = viewModel.studyCoordinator::translateCurrentSentence,
+                    onDownloadLanguagePack = viewModel.studyCoordinator::downloadLanguagePack,
+                    onOpenAnnotationEditor = {
+                        viewModel.studyCoordinator.openAnnotationFromCurrentLookup()
+                    },
+                    onCopyWord = {
+                        clipboardManager.setText(AnnotatedString(bubbleState.word))
+                    },
+                    modifier = Modifier.clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                        onClick = {},
+                    ),
+                )
+            }
+        }
+
+        // Non-intrusive area-note fallback pill when scanned/blank region has no text
+        state.pendingAreaNoteLocator?.let {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                        onClick = viewModel::dismissPendingAreaNote,
                     ),
             ) {
                 GlassHudSurface(
                     modifier = Modifier
                         .align(Alignment.BottomCenter)
                         .navigationBarsPadding()
-                        .padding(horizontal = 20.dp, vertical = 96.dp),
-                    shape = RoundedCornerShape(tokens.radii.noteBubble),
-                    shadowElevation = if (isEInkMode) 0.dp else 10.dp,
+                        .padding(bottom = if (state.hudVisible) 168.dp else 56.dp)
+                        .bounceClickable(onClick = viewModel::openPendingAreaNoteEditor),
+                    shape = CircleShape,
+                    shadowElevation = if (isEInkMode) 0.dp else 6.dp,
                 ) {
-                    Column(
-                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
-                        verticalArrangement = Arrangement.spacedBy(4.dp),
-                    ) {
-                        Text(
-                            text = tapEvent.word,
-                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                            color = tokens.textPrimary,
-                        )
-                        if (tapEvent.sentenceContext.isNotBlank()) {
-                            Text(
-                                text = tapEvent.sentenceContext,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = tokens.textSecondary,
-                                maxLines = 2,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        }
-                        Text(
-                            text = "M4 将接入离线词典与笔记",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = tokens.accent,
-                        )
-                    }
+                    Text(
+                        text = "未识别到文字 · 在此贴区域便签",
+                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                        color = if (isEInkMode) tokens.textPrimary else tokens.accent,
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
+                    )
                 }
             }
         }
@@ -499,6 +535,8 @@ fun PdfReaderScreen(
                         viewModel.jumpToPage(idx, pushToJumpBack = true)
                         viewModel.setSheet(null)
                     },
+                    notes = studyState.bookNotes,
+                    onSelectNote = viewModel::jumpToNote,
                 )
 
                 PdfSheet.LAYOUT_CROP -> PdfLayoutCropSheet(
@@ -539,6 +577,18 @@ fun PdfReaderScreen(
                 )
             }
         }
+    }
+
+    studyState.annotationEditor?.let { editor ->
+        AnnotationEditorSheet(
+            excerpt = editor.excerpt,
+            initialColorIndex = editor.colorIndex,
+            initialNoteContent = editor.noteContent,
+            isEditingExisting = editor.editingNote != null,
+            onSave = viewModel.studyCoordinator::saveAnnotation,
+            onDelete = if (editor.editingNote != null) viewModel.studyCoordinator::deleteEditingAnnotation else null,
+            onDismiss = viewModel.studyCoordinator::dismissAnnotationEditor,
+        )
     }
 }
 

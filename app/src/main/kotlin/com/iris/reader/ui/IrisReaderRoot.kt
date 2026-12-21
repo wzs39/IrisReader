@@ -76,15 +76,27 @@ data class SharedTextIntent(
 
 private object IrisRoutes {
     const val MAIN = "main"
-    const val TEXT_READER = "text_reader/{bookId}"
-    const val COMIC_READER = "comic_reader/{bookId}"
-    const val PDF_READER = "pdf_reader/{bookId}"
+    const val TEXT_READER = "text_reader/{bookId}?locator={locator}"
+    const val COMIC_READER = "comic_reader/{bookId}?locator={locator}"
+    const val PDF_READER = "pdf_reader/{bookId}?locator={locator}"
     const val READER = "reader/{bookId}"
     const val AI_PREVIEW = "ai_preview"
 
-    fun textReader(bookId: String): String = "text_reader/${Uri.encode(bookId)}"
-    fun comicReader(bookId: String): String = "comic_reader/${Uri.encode(bookId)}"
-    fun pdfReader(bookId: String): String = "pdf_reader/${Uri.encode(bookId)}"
+    fun textReader(bookId: String, locatorJson: String? = null): String {
+        val base = "text_reader/${Uri.encode(bookId)}"
+        return if (locatorJson.isNullOrBlank()) base else "$base?locator=${Uri.encode(locatorJson)}"
+    }
+
+    fun comicReader(bookId: String, locatorJson: String? = null): String {
+        val base = "comic_reader/${Uri.encode(bookId)}"
+        return if (locatorJson.isNullOrBlank()) base else "$base?locator=${Uri.encode(locatorJson)}"
+    }
+
+    fun pdfReader(bookId: String, locatorJson: String? = null): String {
+        val base = "pdf_reader/${Uri.encode(bookId)}"
+        return if (locatorJson.isNullOrBlank()) base else "$base?locator=${Uri.encode(locatorJson)}"
+    }
+
     fun reader(bookId: String): String = "reader/${Uri.encode(bookId)}"
 }
 
@@ -341,7 +353,14 @@ fun IrisReaderRoot(
 
         composable(
             route = IrisRoutes.TEXT_READER,
-            arguments = listOf(navArgument("bookId") { type = NavType.StringType }),
+            arguments = listOf(
+                navArgument("bookId") { type = NavType.StringType },
+                navArgument("locator") {
+                    type = NavType.StringType
+                    defaultValue = ""
+                    nullable = true
+                },
+            ),
         ) {
             val viewModel: TextReaderViewModel = hiltViewModel()
             TextReaderScreen(
@@ -352,7 +371,14 @@ fun IrisReaderRoot(
 
         composable(
             route = IrisRoutes.COMIC_READER,
-            arguments = listOf(navArgument("bookId") { type = NavType.StringType }),
+            arguments = listOf(
+                navArgument("bookId") { type = NavType.StringType },
+                navArgument("locator") {
+                    type = NavType.StringType
+                    defaultValue = ""
+                    nullable = true
+                },
+            ),
         ) {
             val viewModel: ComicReaderViewModel = hiltViewModel()
             ComicReaderScreen(
@@ -363,7 +389,14 @@ fun IrisReaderRoot(
 
         composable(
             route = IrisRoutes.PDF_READER,
-            arguments = listOf(navArgument("bookId") { type = NavType.StringType }),
+            arguments = listOf(
+                navArgument("bookId") { type = NavType.StringType },
+                navArgument("locator") {
+                    type = NavType.StringType
+                    defaultValue = ""
+                    nullable = true
+                },
+            ),
         ) {
             val viewModel: PdfReaderViewModel = hiltViewModel()
             PdfReaderScreen(

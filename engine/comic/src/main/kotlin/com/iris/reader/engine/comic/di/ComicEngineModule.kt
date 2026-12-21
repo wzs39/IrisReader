@@ -4,6 +4,8 @@ import android.content.Context
 import com.iris.reader.engine.comic.cache.ComicPageDiskCache
 import com.iris.reader.engine.comic.image.AndroidComicImageInspector
 import com.iris.reader.engine.comic.image.ComicImageInspector
+import com.iris.reader.engine.comic.ocr.AndroidComicPageOcrRecognizer
+import com.iris.reader.engine.comic.ocr.ComicPageOcrRecognizer
 import com.iris.reader.engine.comic.progress.ComicProgressStore
 import com.iris.reader.engine.comic.progress.RoomComicProgressStore
 import com.iris.reader.engine.comic.repository.AndroidComicSourceOpener
@@ -44,6 +46,10 @@ abstract class ComicEngineBindingsModule {
     @Binds
     @Singleton
     abstract fun bindComicSourceOpener(impl: AndroidComicSourceOpener): ComicSourceOpener
+
+    @Binds
+    @Singleton
+    abstract fun bindComicPageOcrRecognizer(impl: AndroidComicPageOcrRecognizer): ComicPageOcrRecognizer
 
     @Binds
     @Singleton

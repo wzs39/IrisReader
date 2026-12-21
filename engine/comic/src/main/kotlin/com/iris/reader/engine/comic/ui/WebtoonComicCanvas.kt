@@ -33,6 +33,8 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import com.iris.reader.core.model.ComicCanvasBackground
+import com.iris.reader.core.model.ComicLocator
+import com.iris.reader.core.model.NoteAnnotation
 import com.iris.reader.core.ui.reader.PageTurnDirection
 import com.iris.reader.core.ui.theme.LocalEInkMode
 import com.iris.reader.engine.comic.crop.NormalizedCropRect
@@ -60,6 +62,8 @@ fun WebtoonComicCanvas(
     onTap: (Offset) -> Unit,
     onLongPressPin: (ComicLongPressEvent) -> Unit,
     modifier: Modifier = Modifier,
+    bookNotes: List<NoteAnnotation> = emptyList(),
+    onAnnotationTapped: (NoteAnnotation) -> Unit = {},
 ) {
     val isEInkMode = LocalEInkMode.current
     val bgColor = canvasBackground.toComposeColor(isEInkMode)
@@ -182,6 +186,9 @@ fun WebtoonComicCanvas(
                     }
                 }
 
+                val pageNotes = remember(bookNotes, pageIndex) {
+                    bookNotes.filter { (it.locator as? ComicLocator)?.pageIndex == pageIndex }
+                }
                 ComicPageTileView(
                     pageIndex = pageIndex,
                     slotState = slotState,
@@ -192,6 +199,8 @@ fun WebtoonComicCanvas(
                     onRetry = onRetryPage,
                     onTap = onTap,
                     onLongPressPin = onLongPressPin,
+                    pageNotes = pageNotes,
+                    onAnnotationTapped = onAnnotationTapped,
                     modifier = Modifier
                         .fillMaxWidth()
                         .aspectRatio(aspectRatio),

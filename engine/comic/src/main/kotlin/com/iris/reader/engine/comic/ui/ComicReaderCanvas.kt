@@ -23,6 +23,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.IntSize
 import com.iris.reader.core.model.ComicCanvasBackground
 import com.iris.reader.core.model.ComicReadingMode
+import com.iris.reader.core.model.NoteAnnotation
 import com.iris.reader.core.ui.reader.PageTurnDirection
 import com.iris.reader.core.ui.reader.ReadingGestureZone
 import com.iris.reader.core.ui.theme.LocalEInkMode
@@ -58,6 +59,8 @@ fun ComicReaderCanvas(
     onBrightnessChanged: (Float) -> Unit,
     onLongPressPin: (ComicLongPressEvent) -> Unit,
     modifier: Modifier = Modifier,
+    bookNotes: List<NoteAnnotation> = emptyList(),
+    onAnnotationTapped: (NoteAnnotation) -> Unit = {},
 ) {
     val isEInkMode = LocalEInkMode.current
     val bgColor = canvasBackground.toComposeColor(isEInkMode)
@@ -168,6 +171,8 @@ fun ComicReaderCanvas(
                 onRetryPage = onRetryPage,
                 onTap = handleTap,
                 onLongPressPin = onLongPressPin,
+                bookNotes = bookNotes,
+                onAnnotationTapped = onAnnotationTapped,
             )
         } else {
             PagedComicCanvas(
@@ -188,6 +193,8 @@ fun ComicReaderCanvas(
                 onRetryPage = onRetryPage,
                 onTap = handleTap,
                 onLongPressPin = onLongPressPin,
+                bookNotes = bookNotes,
+                onAnnotationTapped = onAnnotationTapped,
             )
         }
     }

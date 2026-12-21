@@ -131,4 +131,59 @@ class ComicCoordinateMapperTest {
         assertEquals(600f, origX, 0.001f)
         assertEquals(400f, origY, 0.001f)
     }
+
+    @Test
+    fun forwardMapsPinToScreenRoundTripWithCropAndZoom() {
+        val crop = NormalizedCropRect(left = 0.1f, top = 0.15f, right = 0.9f, bottom = 0.85f)
+        val screenPt = ComicCoordinateMapper.mapPinToScreen(
+            pinX = 0.42f,
+            pinY = 0.58f,
+            viewportWidth = 1000f,
+            viewportHeight = 1400f,
+            imageWidth = 1000,
+            imageHeight = 1500,
+            cropRect = crop,
+            zoomScaleX = 2.0f,
+            zoomScaleY = 2.0f,
+            panOffsetX = 60f,
+            panOffsetY = -40f,
+        )
+        assertNotNull(screenPt)
+        val (unzoomX, unzoomY) = ComicCoordinateMapper.unzoomViewportPoint(
+            tapX = screenPt!!.x,
+            tapY = screenPt.y,
+            viewportWidth = 1000f,
+            viewportHeight = 1400f,
+            zoomScaleX = 2.0f,
+            zoomScaleY = 2.0f,
+            panOffsetX = 60f,
+            panOffsetY = -40f,
+        )
+        val inv = ComicCoordinateMapper.mapTapToLocator(
+            pageIndex = 3,
+            tapX = unzoomX,
+            tapY = unzoomY,
+            viewportWidth = 1000f,
+            viewportHeight = 1400f,
+            imageWidth = 1000,
+            imageHeight = 1500,
+            cropRect = crop,
+        )
+        assertNotNull(inv)
+        assertEquals(0.42f, inv!!.pinX, 0.002f)
+        assertEquals(0.58f, inv.pinY, 0.002f)
+
+        // Pin hidden outside crop rect returns null
+        assertNull(
+            ComicCoordinateMapper.mapPinToScreen(
+                pinX = 0.02f,
+                pinY = 0.5f,
+                viewportWidth = 1000f,
+                viewportHeight = 1400f,
+                imageWidth = 1000,
+                imageHeight = 1500,
+                cropRect = crop,
+            ),
+        )
+    }
 }

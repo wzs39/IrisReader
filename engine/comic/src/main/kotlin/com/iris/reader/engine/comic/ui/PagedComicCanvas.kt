@@ -19,7 +19,9 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
 import com.iris.reader.core.model.ComicCanvasBackground
+import com.iris.reader.core.model.ComicLocator
 import com.iris.reader.core.model.ComicReadingMode
+import com.iris.reader.core.model.NoteAnnotation
 import com.iris.reader.core.ui.reader.PageTurnDirection
 import com.iris.reader.core.ui.theme.LocalEInkMode
 import com.iris.reader.engine.comic.interaction.ComicLongPressEvent
@@ -49,6 +51,8 @@ fun PagedComicCanvas(
     onTap: (Offset) -> Unit,
     onLongPressPin: (ComicLongPressEvent) -> Unit,
     modifier: Modifier = Modifier,
+    bookNotes: List<NoteAnnotation> = emptyList(),
+    onAnnotationTapped: (NoteAnnotation) -> Unit = {},
 ) {
     val isEInkMode = LocalEInkMode.current
     val bgColor = canvasBackground.toComposeColor(isEInkMode)
@@ -158,6 +162,12 @@ fun PagedComicCanvas(
                     onRequestPage(leftPage)
                     onRequestPage(rightPage)
                 }
+                val leftNotes = remember(bookNotes, leftPage) {
+                    bookNotes.filter { (it.locator as? ComicLocator)?.pageIndex == leftPage }
+                }
+                val rightNotes = remember(bookNotes, rightPage) {
+                    bookNotes.filter { (it.locator as? ComicLocator)?.pageIndex == rightPage }
+                }
                 Row(modifier = Modifier.fillMaxSize()) {
                     ComicPageTileView(
                         pageIndex = leftPage,
@@ -171,6 +181,8 @@ fun PagedComicCanvas(
                         onLongPressPin = onLongPressPin,
                         slotOffsetX = 0f,
                         slotOffsetY = 0f,
+                        pageNotes = leftNotes,
+                        onAnnotationTapped = onAnnotationTapped,
                         modifier = Modifier
                             .weight(1f)
                             .fillMaxHeight(),
@@ -187,6 +199,8 @@ fun PagedComicCanvas(
                         onLongPressPin = onLongPressPin,
                         slotOffsetX = halfWidthPx,
                         slotOffsetY = 0f,
+                        pageNotes = rightNotes,
+                        onAnnotationTapped = onAnnotationTapped,
                         modifier = Modifier
                             .weight(1f)
                             .fillMaxHeight(),
@@ -194,6 +208,9 @@ fun PagedComicCanvas(
                 }
             } else {
                 val singlePage = leftPage ?: rightPage ?: return@HorizontalPager
+                val singleNotes = remember(bookNotes, singlePage) {
+                    bookNotes.filter { (it.locator as? ComicLocator)?.pageIndex == singlePage }
+                }
                 LaunchedEffect(singlePage, autoCropBorders) {
                     onRequestPage(singlePage)
                 }
@@ -207,6 +224,8 @@ fun PagedComicCanvas(
                     onRetry = onRetryPage,
                     onTap = onTap,
                     onLongPressPin = onLongPressPin,
+                    pageNotes = singleNotes,
+                    onAnnotationTapped = onAnnotationTapped,
                     modifier = Modifier.fillMaxSize(),
                 )
             }

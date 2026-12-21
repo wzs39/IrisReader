@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -32,11 +33,13 @@ import androidx.compose.material.icons.rounded.Crop
 import androidx.compose.material.icons.rounded.GridView
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.SwapHoriz
+import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -54,8 +57,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -67,9 +72,12 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.iris.reader.core.model.AnnotationType
 import com.iris.reader.core.model.ComicCanvasBackground
 import com.iris.reader.core.model.ComicReadingMode
+import com.iris.reader.core.ui.components.AnnotationEditorSheet
 import com.iris.reader.core.ui.components.GlassHudSurface
+import com.iris.reader.core.ui.components.WordLookupBubble
 import com.iris.reader.core.ui.reader.LocalVolumeKeyRegistrar
 import com.iris.reader.core.ui.reader.PageTurnDirection
 import com.iris.reader.core.ui.reader.ReaderSystemEffect
@@ -94,9 +102,11 @@ fun ComicReaderScreen(
     modifier: Modifier = Modifier,
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
+    val studyState by viewModel.studyState.collectAsStateWithLifecycle()
     val tokens = LocalIrisTokens.current
     val isEInkMode = LocalEInkMode.current
     val context = LocalContext.current
+    val clipboardManager = LocalClipboardManager.current
     val activity = remember(context) { findActivity(context) }
     val lifecycleOwner = LocalLifecycleOwner.current
     val haptic = LocalHapticFeedback.current
@@ -172,6 +182,12 @@ fun ComicReaderScreen(
         val msg = state.statusMessage ?: return@LaunchedEffect
         snackbarHostState.showSnackbar(msg)
         viewModel.dismissStatusMessage()
+    }
+
+    LaunchedEffect(studyState.toastMessage) {
+        val msg = studyState.toastMessage ?: return@LaunchedEffect
+        snackbarHostState.showSnackbar(msg)
+        viewModel.studyCoordinator.consumeToast()
     }
 
     var clockText by remember { mutableStateOf(formatComicClock()) }
@@ -263,6 +279,8 @@ fun ComicReaderScreen(
                         }
                         viewModel.onLongPressPin(event)
                     },
+                    bookNotes = studyState.bookNotes,
+                    onAnnotationTapped = viewModel.studyCoordinator::openEditAnnotation,
                 )
 
                 // Minimal 10sp tabular status line when HUD is hidden
@@ -282,7 +300,36 @@ fun ComicReaderScreen(
             }
         }
 
-        // Dismissible pin / OCR placeholder bubble
+        // Running regional OCR progress pill
+        if (state.isRunningOcr) {
+            GlassHudSurface(
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .navigationBarsPadding()
+                    .padding(bottom = if (state.hudVisible) 168.dp else 56.dp),
+                shape = CircleShape,
+                shadowElevation = if (isEInkMode) 0.dp else 6.dp,
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(16.dp),
+                        strokeWidth = 2.dp,
+                        color = tokens.accent,
+                    )
+                    Text(
+                        text = "正在本地识别画面文字…",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = tokens.textPrimary,
+                    )
+                }
+            }
+        }
+
+        // Pin / OCR action bubble on long-press
         state.activeLongPress?.let { pin ->
             Box(
                 modifier = Modifier
@@ -297,26 +344,78 @@ fun ComicReaderScreen(
                     modifier = Modifier
                         .align(Alignment.BottomCenter)
                         .navigationBarsPadding()
-                        .padding(horizontal = 20.dp, vertical = 96.dp),
+                        .padding(horizontal = 20.dp, vertical = 96.dp)
+                        .clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null,
+                            onClick = {},
+                        ),
                     shape = RoundedCornerShape(tokens.radii.noteBubble),
                     shadowElevation = if (isEInkMode) 0.dp else 10.dp,
                 ) {
                     Column(
-                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
-                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
                         Text(
-                            text = "第 ${pin.locator.pageIndex + 1} 页  ·  X: ${formatCoord(pin.locator.pinX)} · Y: ${formatCoord(pin.locator.pinY)}",
+                            text = "第 ${pin.locator.pageIndex + 1} 页 · 图钉",
                             style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold).tabularNumbers(),
                             color = tokens.textPrimary,
                         )
-                        Text(
-                            text = "M4 将接入漫画图钉留言与局部 OCR 查词",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = tokens.textSecondary,
-                        )
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            OutlinedButton(
+                                onClick = { viewModel.openPinAnnotationEditor(pin) },
+                                shape = CircleShape,
+                            ) {
+                                Text("贴图钉留言")
+                            }
+                            Spacer(modifier = Modifier.width(2.dp))
+                            Button(
+                                onClick = { viewModel.runRegionalOcrAtPin(pin) },
+                                shape = CircleShape,
+                            ) {
+                                Text("局部 OCR 查词")
+                            }
+                        }
                     }
                 }
+            }
+        }
+
+        // Real StarDict + ML Kit WordLookupBubble
+        studyState.lookupBubble?.let { bubbleState ->
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                        onClick = viewModel.studyCoordinator::dismissLookup,
+                    )
+                    .padding(horizontal = 16.dp, vertical = 96.dp),
+                contentAlignment = Alignment.BottomCenter,
+            ) {
+                WordLookupBubble(
+                    state = bubbleState,
+                    onDismiss = viewModel.studyCoordinator::dismissLookup,
+                    onToggleSaveVocab = viewModel.studyCoordinator::toggleSaveVocabulary,
+                    onTranslateSentence = viewModel.studyCoordinator::translateCurrentSentence,
+                    onDownloadLanguagePack = viewModel.studyCoordinator::downloadLanguagePack,
+                    onOpenAnnotationEditor = {
+                        viewModel.studyCoordinator.openAnnotationFromCurrentLookup(AnnotationType.COMIC_PIN)
+                    },
+                    onCopyWord = {
+                        clipboardManager.setText(AnnotatedString(bubbleState.word))
+                    },
+                    modifier = Modifier.clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                        onClick = {},
+                    ),
+                )
             }
         }
 
@@ -512,6 +611,8 @@ fun ComicReaderScreen(
                         viewModel.jumpToPage(idx)
                         viewModel.setSheet(null)
                     },
+                    notes = studyState.bookNotes,
+                    onSelectNote = viewModel::jumpToNote,
                 )
 
                 ComicSheet.MORE -> ComicMoreSheet(
@@ -526,6 +627,18 @@ fun ComicReaderScreen(
                 )
             }
         }
+    }
+
+    studyState.annotationEditor?.let { editor ->
+        AnnotationEditorSheet(
+            excerpt = editor.excerpt,
+            initialColorIndex = editor.colorIndex,
+            initialNoteContent = editor.noteContent,
+            isEditingExisting = editor.editingNote != null,
+            onSave = viewModel.studyCoordinator::saveAnnotation,
+            onDelete = if (editor.editingNote != null) viewModel.studyCoordinator::deleteEditingAnnotation else null,
+            onDismiss = viewModel.studyCoordinator::dismissAnnotationEditor,
+        )
     }
 }
 
@@ -581,6 +694,3 @@ private fun HudSheetTab(
 
 private fun formatComicClock(): String =
     SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date())
-
-private fun formatCoord(value: Float): String =
-    String.format(Locale.US, "%.2f", value.coerceIn(0f, 1f))

@@ -45,8 +45,10 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.iris.reader.core.datastore.EffectivePdfReaderSettings
+import com.iris.reader.core.model.NoteAnnotation
 import com.iris.reader.core.model.PdfColorFilterMode
 import com.iris.reader.core.model.PdfCropMargins
+import com.iris.reader.core.model.PdfLocator
 import com.iris.reader.core.model.PdfReadingMode
 import com.iris.reader.core.model.ScreenOrientationLock
 import com.iris.reader.core.ui.reader.ReadingGestureZone
@@ -62,9 +64,12 @@ internal fun PdfOutlineJumpSheet(
     currentPageIndex: Int,
     outline: List<PdfOutlineItem>,
     onJumpToPage: (Int) -> Unit,
+    notes: List<NoteAnnotation> = emptyList(),
+    onSelectNote: (NoteAnnotation) -> Unit = {},
 ) {
     val tokens = LocalIrisTokens.current
     var pageInput by remember(currentPageIndex) { mutableStateOf((currentPageIndex + 1).toString()) }
+    var showNotesTab by remember { mutableStateOf(false) }
     val flattened = remember(outline) { flattenOutline(outline) }
 
     Column(
@@ -73,93 +78,202 @@ internal fun PdfOutlineJumpSheet(
             .padding(horizontal = 20.dp, vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Text(
-            text = "目录与快跳（共 $totalPages 页）",
-            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold).tabularNumbers(),
-            color = tokens.textPrimary,
-        )
-
         Row(
             modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            OutlinedTextField(
-                value = pageInput,
-                onValueChange = { raw -> pageInput = raw.filter { it.isDigit() }.take(6) },
-                singleLine = true,
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                placeholder = { Text("输入 1~$totalPages") },
-                modifier = Modifier.weight(1f),
-            )
-            Button(
-                onClick = {
-                    val parsed = pageInput.toIntOrNull() ?: return@Button
-                    onJumpToPage((parsed - 1).coerceIn(0, (totalPages - 1).coerceAtLeast(0)))
-                },
-                shape = RoundedCornerShape(tokens.radii.cover),
+            Surface(
+                modifier = Modifier.bounceClickable { showNotesTab = false },
+                shape = CircleShape,
+                color = if (!showNotesTab) tokens.accentSoft else Color.Transparent,
             ) {
-                Text("跳转")
+                Text(
+                    text = "目录 ($totalPages)",
+                    style = MaterialTheme.typography.titleSmall.tabularNumbers().copy(
+                        fontWeight = if (!showNotesTab) FontWeight.Bold else FontWeight.Medium,
+                    ),
+                    color = if (!showNotesTab) tokens.accent else tokens.textSecondary,
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
+                )
+            }
+            Surface(
+                modifier = Modifier.bounceClickable { showNotesTab = true },
+                shape = CircleShape,
+                color = if (showNotesTab) tokens.accentSoft else Color.Transparent,
+            ) {
+                Text(
+                    text = "笔记 (${notes.size})",
+                    style = MaterialTheme.typography.titleSmall.tabularNumbers().copy(
+                        fontWeight = if (showNotesTab) FontWeight.Bold else FontWeight.Medium,
+                    ),
+                    color = if (showNotesTab) tokens.accent else tokens.textSecondary,
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
+                )
             }
         }
 
-        if (flattened.isEmpty()) {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(140.dp),
-                contentAlignment = Alignment.Center,
-            ) {
-                Text(
-                    text = "该 PDF 未内置目录大纲，可直接使用上方页码快跳。",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = tokens.textSecondary,
-                )
-            }
-        } else {
-            LazyColumn(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(280.dp),
-                verticalArrangement = Arrangement.spacedBy(4.dp),
-            ) {
-                items(flattened) { item ->
-                    val selected = item.pageIndex == currentPageIndex
-                    Surface(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .bounceClickable { onJumpToPage(item.pageIndex) },
-                        shape = RoundedCornerShape(tokens.radii.tag),
-                        color = if (selected) tokens.accentSoft else Color.Transparent,
-                    ) {
-                        Row(
+        if (showNotesTab) {
+            if (notes.isEmpty()) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(180.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        text = "暂无笔记，长按页面查词或贴区域便签吧",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = tokens.textSecondary,
+                    )
+                }
+            } else {
+                LazyColumn(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(300.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    items(notes, key = { it.id }) { note ->
+                        val loc = note.locator as? PdfLocator
+                        Surface(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(
-                                    start = (12 + item.level.coerceAtMost(4) * 16).dp,
-                                    end = 12.dp,
-                                    top = 10.dp,
-                                    bottom = 10.dp,
-                                ),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween,
+                                .bounceClickable { onSelectNote(note) },
+                            shape = RoundedCornerShape(tokens.radii.cover),
+                            color = tokens.background,
+                            border = BorderStroke(tokens.borderWidth, tokens.border),
                         ) {
-                            Text(
-                                text = item.title,
-                                style = MaterialTheme.typography.bodyMedium.copy(
-                                    fontWeight = if (selected || item.level == 0) FontWeight.SemiBold else FontWeight.Normal,
-                                ),
-                                color = if (selected) tokens.accent else tokens.textPrimary,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.weight(1f),
-                            )
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Text(
-                                text = "P.${item.pageIndex + 1}",
-                                style = MaterialTheme.typography.labelSmall.tabularNumbers(),
-                                color = tokens.textSecondary,
-                            )
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(12.dp),
+                                verticalAlignment = Alignment.Top,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .padding(top = 4.dp)
+                                        .size(10.dp)
+                                        .clip(CircleShape)
+                                        .background(tokens.highlightFor(note.highlightColorKey)),
+                                )
+                                Column(
+                                    modifier = Modifier.weight(1f),
+                                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                                ) {
+                                    Text(
+                                        text = if (loc != null) "第 ${loc.pageIndex + 1} 页" else "PDF 批注",
+                                        style = MaterialTheme.typography.labelSmall.tabularNumbers(),
+                                        color = tokens.textSecondary,
+                                    )
+                                    if (note.quoteText.isNotBlank()) {
+                                        Text(
+                                            text = note.quoteText,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = tokens.textPrimary,
+                                            maxLines = 2,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                    }
+                                    if (note.comment.isNotBlank()) {
+                                        Text(
+                                            text = note.comment,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = tokens.accent,
+                                            maxLines = 2,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        } else {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                OutlinedTextField(
+                    value = pageInput,
+                    onValueChange = { raw -> pageInput = raw.filter { it.isDigit() }.take(6) },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    placeholder = { Text("输入 1~$totalPages") },
+                    modifier = Modifier.weight(1f),
+                )
+                Button(
+                    onClick = {
+                        val parsed = pageInput.toIntOrNull() ?: return@Button
+                        onJumpToPage((parsed - 1).coerceIn(0, (totalPages - 1).coerceAtLeast(0)))
+                    },
+                    shape = RoundedCornerShape(tokens.radii.cover),
+                ) {
+                    Text("跳转")
+                }
+            }
+
+            if (flattened.isEmpty()) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(140.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        text = "该 PDF 未内置目录大纲，可直接使用上方页码快跳。",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = tokens.textSecondary,
+                    )
+                }
+            } else {
+                LazyColumn(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(280.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    items(flattened) { item ->
+                        val selected = item.pageIndex == currentPageIndex
+                        Surface(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .bounceClickable { onJumpToPage(item.pageIndex) },
+                            shape = RoundedCornerShape(tokens.radii.tag),
+                            color = if (selected) tokens.accentSoft else Color.Transparent,
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(
+                                        start = (12 + item.level.coerceAtMost(4) * 16).dp,
+                                        end = 12.dp,
+                                        top = 10.dp,
+                                        bottom = 10.dp,
+                                    ),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                            ) {
+                                Text(
+                                    text = item.title,
+                                    style = MaterialTheme.typography.bodyMedium.copy(
+                                        fontWeight = if (selected || item.level == 0) FontWeight.SemiBold else FontWeight.Normal,
+                                    ),
+                                    color = if (selected) tokens.accent else tokens.textPrimary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f),
+                                )
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text(
+                                    text = "P.${item.pageIndex + 1}",
+                                    style = MaterialTheme.typography.labelSmall.tabularNumbers(),
+                                    color = tokens.textSecondary,
+                                )
+                            }
                         }
                     }
                 }

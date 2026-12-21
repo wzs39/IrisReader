@@ -60,10 +60,12 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import com.iris.reader.core.model.ImportedFont
+import com.iris.reader.core.model.NoteAnnotation
 import com.iris.reader.core.model.PageTurnMode
 import com.iris.reader.core.model.ReaderCanvasTheme
 import com.iris.reader.core.model.ReplaceRule
 import com.iris.reader.core.model.ScreenOrientationLock
+import com.iris.reader.core.model.TextLocator
 import com.iris.reader.core.ui.theme.IrisColorTokens
 import com.iris.reader.core.ui.theme.LocalIrisTokens
 import com.iris.reader.core.ui.theme.bounceClickable
@@ -89,15 +91,18 @@ fun TocSheetContent(
     entries: List<BookTocEntry>,
     currentChapterIndex: Int,
     onSelect: (BookTocEntry) -> Unit,
+    notes: List<NoteAnnotation> = emptyList(),
+    onSelectNote: (NoteAnnotation) -> Unit = {},
 ) {
     val tokens = LocalIrisTokens.current
     val listState = rememberLazyListState()
+    var showNotesTab by remember { mutableStateOf(false) }
     val targetPos = remember(entries, currentChapterIndex) {
         entries.indexOfFirst { it.chapterIndex == currentChapterIndex }.coerceAtLeast(0)
     }
 
-    LaunchedEffect(targetPos) {
-        if (entries.isNotEmpty()) {
+    LaunchedEffect(targetPos, showNotesTab) {
+        if (!showNotesTab && entries.isNotEmpty()) {
             listState.scrollToItem(targetPos)
         }
     }
@@ -110,51 +115,147 @@ fun TocSheetContent(
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text(
-                text = "目录",
-                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                color = tokens.textPrimary,
-            )
-            Text(
-                text = "共 ${entries.size} 项",
-                style = MaterialTheme.typography.labelSmall.tabularNumbers(),
-                color = tokens.textSecondary,
-            )
+            Surface(
+                modifier = Modifier.bounceClickable { showNotesTab = false },
+                shape = CircleShape,
+                color = if (!showNotesTab) tokens.accentSoft else Color.Transparent,
+            ) {
+                Text(
+                    text = "目录 (${entries.size})",
+                    style = MaterialTheme.typography.titleSmall.tabularNumbers().copy(
+                        fontWeight = if (!showNotesTab) FontWeight.Bold else FontWeight.Medium,
+                    ),
+                    color = if (!showNotesTab) tokens.accent else tokens.textSecondary,
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
+                )
+            }
+            Surface(
+                modifier = Modifier.bounceClickable { showNotesTab = true },
+                shape = CircleShape,
+                color = if (showNotesTab) tokens.accentSoft else Color.Transparent,
+            ) {
+                Text(
+                    text = "笔记 (${notes.size})",
+                    style = MaterialTheme.typography.titleSmall.tabularNumbers().copy(
+                        fontWeight = if (showNotesTab) FontWeight.Bold else FontWeight.Medium,
+                    ),
+                    color = if (showNotesTab) tokens.accent else tokens.textSecondary,
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
+                )
+            }
         }
         Spacer(modifier = Modifier.height(10.dp))
 
-        LazyColumn(
-            state = listState,
-            contentPadding = PaddingValues(bottom = 24.dp),
-            verticalArrangement = Arrangement.spacedBy(2.dp),
-        ) {
-            items(entries) { entry ->
-                val active = entry.chapterIndex == currentChapterIndex
-                Surface(
+        if (showNotesTab) {
+            if (notes.isEmpty()) {
+                Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .bounceClickable { onSelect(entry) },
-                    shape = RoundedCornerShape(tokens.radii.cover),
-                    color = if (active) tokens.accentSoft else Color.Transparent,
+                        .height(160.dp),
+                    contentAlignment = Alignment.Center,
                 ) {
                     Text(
-                        text = entry.title,
-                        style = MaterialTheme.typography.bodyMedium.copy(
-                            fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
-                        ),
-                        color = if (active) tokens.accent else tokens.textPrimary,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.padding(
-                            start = (12 + entry.depth.coerceAtMost(4) * 16).dp,
-                            end = 12.dp,
-                            top = 10.dp,
-                            bottom = 10.dp,
-                        ),
+                        text = "暂无笔记，长按正文查词或添加 Mildliner 高亮吧",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = tokens.textSecondary,
                     )
+                }
+            } else {
+                LazyColumn(
+                    contentPadding = PaddingValues(bottom = 24.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    items(notes, key = { it.id }) { note ->
+                        val loc = note.locator as? TextLocator
+                        Surface(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .bounceClickable { onSelectNote(note) },
+                            shape = RoundedCornerShape(tokens.radii.cover),
+                            color = tokens.background,
+                            border = BorderStroke(tokens.borderWidth, tokens.border),
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(12.dp),
+                                verticalAlignment = Alignment.Top,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .padding(top = 4.dp)
+                                        .size(10.dp)
+                                        .clip(CircleShape)
+                                        .background(tokens.highlightFor(note.highlightColorKey)),
+                                )
+                                Column(
+                                    modifier = Modifier.weight(1f),
+                                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                                ) {
+                                    Text(
+                                        text = if (loc != null) "第 ${loc.chapterIndex + 1} 章" else "批注",
+                                        style = MaterialTheme.typography.labelSmall.tabularNumbers(),
+                                        color = tokens.textSecondary,
+                                    )
+                                    if (note.quoteText.isNotBlank()) {
+                                        Text(
+                                            text = note.quoteText,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = tokens.textPrimary,
+                                            maxLines = 2,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                    }
+                                    if (note.comment.isNotBlank()) {
+                                        Text(
+                                            text = note.comment,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = tokens.accent,
+                                            maxLines = 2,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        } else {
+            LazyColumn(
+                state = listState,
+                contentPadding = PaddingValues(bottom = 24.dp),
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
+                items(entries) { entry ->
+                    val active = entry.chapterIndex == currentChapterIndex
+                    Surface(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .bounceClickable { onSelect(entry) },
+                        shape = RoundedCornerShape(tokens.radii.cover),
+                        color = if (active) tokens.accentSoft else Color.Transparent,
+                    ) {
+                        Text(
+                            text = entry.title,
+                            style = MaterialTheme.typography.bodyMedium.copy(
+                                fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
+                            ),
+                            color = if (active) tokens.accent else tokens.textPrimary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.padding(
+                                start = (12 + entry.depth.coerceAtMost(4) * 16).dp,
+                                end = 12.dp,
+                                top = 10.dp,
+                                bottom = 10.dp,
+                            ),
+                        )
+                    }
                 }
             }
         }

@@ -9,8 +9,10 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.BrokenImage
@@ -30,9 +32,15 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import com.iris.reader.core.model.ComicCanvasBackground
+import com.iris.reader.core.model.ComicLocator
+import com.iris.reader.core.model.NoteAnnotation
 import com.iris.reader.core.ui.theme.LocalEInkMode
+import com.iris.reader.core.ui.theme.LocalIrisTokens
+import com.iris.reader.core.ui.theme.bounceClickable
+import kotlin.math.roundToInt
 import com.iris.reader.engine.comic.crop.NormalizedCropRect
 import com.iris.reader.engine.comic.image.ExifRenderPolicy
 import com.iris.reader.engine.comic.interaction.ComicCoordinateMapper
@@ -71,7 +79,10 @@ fun ComicPageTileView(
     modifier: Modifier = Modifier,
     slotOffsetX: Float = 0f,
     slotOffsetY: Float = 0f,
+    pageNotes: List<NoteAnnotation> = emptyList(),
+    onAnnotationTapped: (NoteAnnotation) -> Unit = {},
 ) {
+    val tokens = LocalIrisTokens.current
     val isEInkMode = LocalEInkMode.current
     val bgColor = canvasBackground.toComposeColor(isEInkMode)
     val contentTint = if (isEInkMode || canvasBackground == ComicCanvasBackground.LIGHT_GRAY) {
@@ -251,6 +262,59 @@ fun ComicPageTileView(
                         }
                     },
                 )
+
+                // Mildliner pin badges aligned with cropped & zoomed comic page
+                if (pageNotes.isNotEmpty() && viewportW > 0f && viewportH > 0f) {
+                    val transformation = zoomableState.contentTransformation
+                    val zoomX = if (transformation.isSpecified) transformation.scale.scaleX else 1f
+                    val zoomY = if (transformation.isSpecified) transformation.scale.scaleY else 1f
+                    val panX = if (transformation.isSpecified) transformation.offset.x else 0f
+                    val panY = if (transformation.isSpecified) transformation.offset.y else 0f
+                    val pinTouchSizePx = with(density) { 26.dp.roundToPx() }
+                    val halfPinPx = pinTouchSizePx / 2
+
+                    for (note in pageNotes) {
+                        val loc = note.locator as? ComicLocator ?: continue
+                        if (loc.pageIndex != pageIndex) continue
+                        val pt = ComicCoordinateMapper.mapPinToScreen(
+                            pinX = loc.pinX,
+                            pinY = loc.pinY,
+                            viewportWidth = viewportW,
+                            viewportHeight = viewportH,
+                            imageWidth = prepared.dimensions.effectiveWidth,
+                            imageHeight = prepared.dimensions.effectiveHeight,
+                            cropRect = activeCrop,
+                            zoomScaleX = zoomX,
+                            zoomScaleY = zoomY,
+                            panOffsetX = panX,
+                            panOffsetY = panY,
+                        ) ?: continue
+                        val pinColor = if (isEInkMode) Color.White else tokens.highlightFor(note.highlightColorKey, darkCanvas = false)
+                        Box(
+                            modifier = Modifier
+                                .offset {
+                                    IntOffset(
+                                        x = (pt.x - halfPinPx).roundToInt(),
+                                        y = (pt.y - halfPinPx).roundToInt(),
+                                    )
+                                }
+                                .size(26.dp)
+                                .bounceClickable { onAnnotationTapped(note) },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(16.dp)
+                                    .background(pinColor, CircleShape)
+                                    .border(
+                                        width = 2.dp,
+                                        color = if (isEInkMode) Color.Black else Color.White,
+                                        shape = CircleShape,
+                                    ),
+                            )
+                        }
+                    }
+                }
             }
         }
     }

@@ -10,6 +10,11 @@ data class ComicLongPressEvent(
     val screenY: Float,
 )
 
+data class ComicScreenPoint(
+    val x: Float,
+    val y: Float,
+)
+
 data class DualPageSlotBounds(
     val pageIndex: Int,
     val slotLeft: Float,
@@ -92,6 +97,52 @@ object ComicCoordinateMapper {
             imageWidth = hitSlot.imageWidth,
             imageHeight = hitSlot.imageHeight,
             cropRect = hitSlot.cropRect,
+        )
+    }
+
+    fun mapPinToScreen(
+        pinX: Float,
+        pinY: Float,
+        viewportWidth: Float,
+        viewportHeight: Float,
+        imageWidth: Int,
+        imageHeight: Int,
+        cropRect: NormalizedCropRect = NormalizedCropRect.FULL,
+        zoomScaleX: Float = 1f,
+        zoomScaleY: Float = 1f,
+        panOffsetX: Float = 0f,
+        panOffsetY: Float = 0f,
+    ): ComicScreenPoint? {
+        if (!pinX.isFinite() || !pinY.isFinite()) return null
+        val transform = ComicCropViewport.computeTransform(
+            viewportWidth = viewportWidth,
+            viewportHeight = viewportHeight,
+            imageWidth = imageWidth,
+            imageHeight = imageHeight,
+            cropRect = cropRect,
+        )
+        if (transform.renderedWidth <= 0f || transform.renderedHeight <= 0f) return null
+        val crop = transform.effectiveCrop
+        val eps = 0.001f
+        if (pinX < crop.left - eps || pinX > crop.right + eps || pinY < crop.top - eps || pinY > crop.bottom + eps) {
+            return null
+        }
+
+        val u = ((pinX - crop.left) / crop.width.coerceAtLeast(0.0001f)).coerceIn(0f, 1f)
+        val v = ((pinY - crop.top) / crop.height.coerceAtLeast(0.0001f)).coerceIn(0f, 1f)
+        val origX = transform.renderedLeft + u * transform.renderedWidth
+        val origY = transform.renderedTop + v * transform.renderedHeight
+
+        val safeScaleX = if (zoomScaleX.isFinite() && zoomScaleX > 0.01f) zoomScaleX else 1f
+        val safeScaleY = if (zoomScaleY.isFinite() && zoomScaleY > 0.01f) zoomScaleY else 1f
+        val safePanX = if (panOffsetX.isFinite()) panOffsetX else 0f
+        val safePanY = if (panOffsetY.isFinite()) panOffsetY else 0f
+        val centerX = viewportWidth * 0.5f
+        val centerY = viewportHeight * 0.5f
+
+        return ComicScreenPoint(
+            x = centerX + (origX - centerX) * safeScaleX + safePanX,
+            y = centerY + (origY - centerY) * safeScaleY + safePanY,
         )
     }
 

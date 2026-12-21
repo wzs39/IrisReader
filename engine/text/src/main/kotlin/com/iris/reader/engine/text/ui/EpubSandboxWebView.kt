@@ -23,16 +23,20 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.viewinterop.AndroidView
+import com.iris.reader.core.model.NoteAnnotation
 import com.iris.reader.core.model.PageTurnMode
 import com.iris.reader.core.model.TextLocator
 import com.iris.reader.core.model.WordTapEvent
+import com.iris.reader.core.ui.reader.PageTurnDirection
 import com.iris.reader.core.ui.theme.LocalEInkMode
+import com.iris.reader.core.ui.theme.LocalIrisTokens
 import com.iris.reader.engine.text.epub.EpubPathResolver
 import com.iris.reader.engine.text.epub.EpubResource
 import com.iris.reader.engine.text.epub.EpubRoute
 import com.iris.reader.engine.text.epub.EpubVirtualHostRouter
-import com.iris.reader.core.ui.reader.PageTurnDirection
 import kotlinx.coroutines.flow.Flow
+import org.json.JSONArray
+import org.json.JSONObject
 import java.io.ByteArrayInputStream
 import java.io.File
 import java.io.FileInputStream
@@ -45,6 +49,7 @@ private class IrisEpubBridge(
     private val onWord: (word: String, sentence: String, charOffset: Int, normX: Float, normY: Float) -> Unit,
     private val onCenter: () -> Unit,
     private val onTurnPage: (direction: Int) -> Unit,
+    private val onHighlightTap: (noteId: String) -> Unit,
 ) {
     @JavascriptInterface
     fun onProgressChanged(ratio: Float, charOffset: Int, snippet: String) {
@@ -66,6 +71,13 @@ private class IrisEpubBridge(
     @JavascriptInterface
     fun onTurnPageRequest(direction: Int) {
         onTurnPage(direction)
+    }
+
+    @JavascriptInterface
+    fun onAnnotationTapped(noteId: String) {
+        if (noteId.isNotBlank()) {
+            onHighlightTap(noteId)
+        }
     }
 }
 
@@ -96,8 +108,12 @@ fun EpubSandboxWebView(
     forceSmoothScroll: Boolean = false,
     allowExternalHttpsOnce: Boolean = false,
     fragmentJumpNonce: Int = 0,
+    chapterNotes: List<NoteAnnotation> = emptyList(),
+    isDarkCanvas: Boolean = false,
+    onAnnotationTapped: (noteId: String) -> Unit = {},
 ) {
     val context = LocalContext.current
+    val tokens = LocalIrisTokens.current
     val isEInkMode = LocalEInkMode.current
     val effectiveMode = when {
         forceSmoothScroll -> PageTurnMode.SMOOTH_SCROLL
@@ -118,6 +134,32 @@ fun EpubSandboxWebView(
     val latestOnWordTap by rememberUpdatedState(onWordTap)
     val latestAllowInteractive by rememberUpdatedState(allowInteractiveControls)
     val latestAllowExternalHttps by rememberUpdatedState(allowExternalHttpsOnce)
+    val latestOnAnnotationTap by rememberUpdatedState(onAnnotationTapped)
+
+    val highlightsJson = remember(chapterNotes, isDarkCanvas, isEInkMode) {
+        val arr = JSONArray()
+        for (note in chapterNotes) {
+            val quote = note.quoteText.trim()
+            if (quote.isEmpty()) continue
+            val color = if (isEInkMode) {
+                "rgba(24,25,28,0.14)"
+            } else {
+                val c = tokens.highlightFor(note.highlightColorKey, darkCanvas = isDarkCanvas)
+                val r = (c.red * 255f).toInt().coerceIn(0, 255)
+                val g = (c.green * 255f).toInt().coerceIn(0, 255)
+                val b = (c.blue * 255f).toInt().coerceIn(0, 255)
+                "rgba($r,$g,$b,0.68)"
+            }
+            arr.put(
+                JSONObject()
+                    .put("id", note.id)
+                    .put("quote", quote.take(160))
+                    .put("color", color),
+            )
+        }
+        arr.toString()
+    }
+    val latestHighlightsJson by rememberUpdatedState(highlightsJson)
 
     var webViewRef by remember { mutableStateOf<WebView?>(null) }
 
@@ -178,6 +220,9 @@ fun EpubSandboxWebView(
                             if (dir < 0) latestOnPrevChapter() else latestOnNextChapter()
                         }
                     },
+                    onHighlightTap = { noteId ->
+                        post { latestOnAnnotationTap(noteId) }
+                    },
                 ),
                 JS_BRIDGE_NAME,
             )
@@ -199,6 +244,7 @@ fun EpubSandboxWebView(
                                 allowInteractiveControls = latestAllowInteractive,
                                 initialCharOffset = initialCharOffset,
                                 initialFragment = initialFragment,
+                                initialHighlightsJson = latestHighlightsJson,
                             )
                             WebResourceResponse(
                                 "text/html",
@@ -318,12 +364,20 @@ fun EpubSandboxWebView(
             allowInteractiveControls = allowInteractiveControls,
             initialCharOffset = initialCharOffset,
             initialFragment = initialFragment,
+            initialHighlightsJson = highlightsJson,
         )
         webView.loadDataWithBaseURL(
             EpubVirtualHostRouter.bookResourceUrl(EpubPathResolver.parentDir(baseResourcePath) + "/"),
             augmented,
             "text/html",
             "UTF-8",
+            null,
+        )
+    }
+
+    LaunchedEffect(highlightsJson, webView) {
+        webView.evaluateJavascript(
+            "window.__irisApplyHighlights && window.__irisApplyHighlights($highlightsJson);",
             null,
         )
     }
@@ -374,6 +428,7 @@ private fun augmentEpubHtml(
     allowInteractiveControls: Boolean,
     initialCharOffset: Int,
     initialFragment: String?,
+    initialHighlightsJson: String = "[]",
 ): String {
     val fontFaceCss = if (!customFontFileName.isNullOrBlank()) {
         val fontUrl = EpubVirtualHostRouter.fontUrl(customFontFileName)
@@ -482,9 +537,57 @@ private fun augmentEpubHtml(
             document.addEventListener('touchend', function() { if (pressTimer) clearTimeout(pressTimer); }, { passive: true });
             document.addEventListener('touchmove', function() { if (pressTimer) clearTimeout(pressTimer); }, { passive: true });
 
+            window.__irisApplyHighlights = function(items) {
+                var old = document.querySelectorAll('mark.iris-hl');
+                for (var i = 0; i < old.length; i++) {
+                    var m = old[i];
+                    var parent = m.parentNode;
+                    if (parent) {
+                        while (m.firstChild) parent.insertBefore(m.firstChild, m);
+                        parent.removeChild(m);
+                        parent.normalize();
+                    }
+                }
+                if (!items || !items.length) return;
+                for (var k = 0; k < items.length; k++) {
+                    var item = items[k];
+                    if (!item || !item.quote) continue;
+                    var walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT, null);
+                    var node;
+                    while ((node = walker.nextNode())) {
+                        var pTag = node.parentElement ? node.parentElement.tagName.toLowerCase() : '';
+                        if (pTag === 'script' || pTag === 'style' || pTag === 'mark') continue;
+                        var text = node.nodeValue || '';
+                        var pos = text.indexOf(item.quote);
+                        if (pos >= 0) {
+                            var range = document.createRange();
+                            range.setStart(node, pos);
+                            range.setEnd(node, pos + item.quote.length);
+                            var mark = document.createElement('mark');
+                            mark.className = 'iris-hl';
+                            mark.setAttribute('data-note-id', item.id || '');
+                            mark.style.backgroundColor = item.color || 'rgba(255,240,166,0.7)';
+                            mark.style.borderRadius = '3px';
+                            mark.style.padding = '0 1px';
+                            mark.style.color = 'inherit';
+                            try { range.surroundContents(mark); } catch (_) {}
+                            break;
+                        }
+                    }
+                }
+            };
+
             document.addEventListener('click', function(e) {
                 var target = e.target;
                 if (target && target.closest) {
+                    var hl = target.closest('mark.iris-hl');
+                    if (hl) {
+                        var nid = hl.getAttribute('data-note-id') || '';
+                        if (nid && bridge && bridge.onAnnotationTapped) {
+                            bridge.onAnnotationTapped(nid);
+                            return;
+                        }
+                    }
                     if (allowInteractive) {
                         if (target.closest('a[href], button, input, select, textarea, label, summary, details, canvas, svg, [role="button"], [onclick]')) return;
                     } else if (target.closest('a[href]')) {
@@ -511,6 +614,9 @@ private fun augmentEpubHtml(
                 if (frag) {
                     var el = document.getElementById(frag);
                     if (el) el.scrollIntoView();
+                }
+                if (window.__irisApplyHighlights) {
+                    window.__irisApplyHighlights($initialHighlightsJson);
                 }
                 reportProgress();
             });

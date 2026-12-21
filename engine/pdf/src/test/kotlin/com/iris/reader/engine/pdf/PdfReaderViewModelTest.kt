@@ -6,10 +6,12 @@ import com.iris.reader.core.datastore.BookReaderOverride
 import com.iris.reader.core.datastore.EffectivePdfReaderSettings
 import com.iris.reader.core.datastore.UserPreferences
 import com.iris.reader.core.datastore.UserPreferencesRepository
+import com.iris.reader.core.model.AnnotationType
 import com.iris.reader.core.model.Book
 import com.iris.reader.core.model.BookCategory
 import com.iris.reader.core.model.BookFormat
 import com.iris.reader.core.model.LocatorJson
+import com.iris.reader.core.model.NoteAnnotation
 import com.iris.reader.core.model.PdfColorFilterMode
 import com.iris.reader.core.model.PdfCropMargins
 import com.iris.reader.core.model.PdfLocator
@@ -295,11 +297,12 @@ class PdfReaderViewModelTest {
         vm.dismissWordTap()
         assertNull(vm.uiState.value.activeWordTap)
 
-        // Scanned/blank page 1 emits gentle OCR hint
+        // Scanned/blank page 1 offers non-intrusive area-note fallback pill
         vm.jumpToPage(1, pushToJumpBack = false)
         vm.onPageCoordinateTap(1, 0.5f, 0.5f, 500f, 500f)
         assertNull(vm.uiState.value.activeWordTap)
-        assertTrue(vm.uiState.value.statusMessage.orEmpty().contains("OCR"))
+        assertNotNull(vm.uiState.value.pendingAreaNoteLocator)
+        vm.dismissPendingAreaNote()
 
         // Switch to DUAL_COLUMN + step forward/backward
         vm.setReadingMode(PdfReadingMode.DUAL_COLUMN)
@@ -330,5 +333,43 @@ class PdfReaderViewModelTest {
         assertEquals(2, gateway.lastSavedPage)
         assertEquals(10_000L, gateway.recordedSessionMillis)
         assertTrue(renderer.closed.get())
+    }
+
+    @Test
+    fun routeLocatorOverridesSavedPageAndAreaNoteFallbackWorks() = runTest {
+        val file = createPdf("route_vm.pdf")
+        val gateway = FakePdfReaderGateway(bookFor("pdf-route", file, lastPage = 0), file, renderer = null)
+        val routeJson = LocatorJson.encode(PdfLocator(pageIndex = 2))
+        val vm = PdfReaderViewModel(
+            SavedStateHandle(mapOf("bookId" to "pdf-route", "locator" to routeJson)),
+            gateway,
+        )
+
+        assertTrue(vm.uiState.value.phase is PdfLoadPhase.Ready)
+        assertEquals(2, vm.uiState.value.currentPageIndex)
+
+        // Blank page tap offers pending area-note locator fallback
+        vm.onPageCoordinateTap(pageIndex = 2, normX = 0.5f, normY = 0.4f, screenX = 500f, screenY = 500f)
+        assertNotNull(vm.uiState.value.pendingAreaNoteLocator)
+        vm.openPendingAreaNoteEditor()
+        assertNull(vm.uiState.value.pendingAreaNoteLocator)
+        assertEquals(AnnotationType.AREA_NOTE, vm.studyState.value.annotationEditor?.annotationType)
+
+        vm.jumpToNote(
+            NoteAnnotation(
+                id = "pn1",
+                bookId = "pdf-route",
+                locator = PdfLocator(pageIndex = 0, normX = 0.2f, normY = 0.2f),
+                highlightColorKey = "mint",
+                quoteText = "区域便签",
+                comment = "复习这里",
+                type = AnnotationType.AREA_NOTE,
+                updatedAt = 1L,
+            ),
+        )
+        assertEquals(0, vm.uiState.value.currentPageIndex)
+        assertTrue(vm.uiState.value.canJumpBack)
+
+        vm.closeSession()
     }
 }

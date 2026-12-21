@@ -5,16 +5,22 @@ import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.iris.reader.core.datastore.EffectivePdfReaderSettings
+import com.iris.reader.core.model.AnnotationType
 import com.iris.reader.core.model.Book
 import com.iris.reader.core.model.LocatorJson
+import com.iris.reader.core.model.NoteAnnotation
 import com.iris.reader.core.model.PdfColorFilterMode
 import com.iris.reader.core.model.PdfCropMargins
 import com.iris.reader.core.model.PdfLocator
 import com.iris.reader.core.model.PdfOddEvenCropProfile
 import com.iris.reader.core.model.PdfReadingMode
+import com.iris.reader.core.model.ReaderStudyGateway
 import com.iris.reader.core.model.ScreenOrientationLock
 import com.iris.reader.core.model.WordTapEvent
 import com.iris.reader.core.model.pdfJumpBackStack
+import com.iris.reader.core.ui.study.NoOpReaderStudyGateway
+import com.iris.reader.core.ui.study.ReaderStudyCoordinator
+import com.iris.reader.core.ui.study.ReaderStudyUiState
 import com.iris.reader.engine.pdf.layout.PdfColumnFlowPlanner
 import com.iris.reader.engine.pdf.model.PdfViewportRect
 import com.iris.reader.engine.pdf.parser.PdfDocumentMetadata
@@ -78,6 +84,7 @@ data class PdfReaderUiState(
     val canJumpBack: Boolean = false,
     val jumpBackCount: Int = 0,
     val activeWordTap: WordTapEvent? = null,
+    val pendingAreaNoteLocator: PdfLocator? = null,
     val statusMessage: String? = null,
 ) {
     val activeViewport: PdfViewportRect
@@ -99,12 +106,29 @@ data class PdfReaderUiState(
 class PdfReaderViewModel @Inject constructor(
     savedStateHandle: SavedStateHandle,
     private val gateway: PdfReaderGateway,
+    studyGateway: ReaderStudyGateway,
 ) : ViewModel() {
 
+    constructor(
+        savedStateHandle: SavedStateHandle,
+        gateway: PdfReaderGateway,
+    ) : this(savedStateHandle, gateway, NoOpReaderStudyGateway)
+
     private val bookId: String = decodeBookId(savedStateHandle.get<String>("bookId").orEmpty())
+    private val routeLocator: PdfLocator? = savedStateHandle.get<String>("locator")
+        ?.takeIf { it.isNotBlank() }
+        ?.let { raw -> decodeBookId(raw) }
+        ?.let { decoded -> LocatorJson.decodeOrNull(decoded) as? PdfLocator }
 
     private val _uiState = MutableStateFlow(PdfReaderUiState())
     val uiState: StateFlow<PdfReaderUiState> = _uiState.asStateFlow()
+
+    val studyCoordinator = ReaderStudyCoordinator(
+        bookId = bookId,
+        studyGateway = studyGateway,
+        scope = viewModelScope,
+    )
+    val studyState: StateFlow<ReaderStudyUiState> = studyCoordinator.state
 
     private val jumpBackStack = pdfJumpBackStack()
 
@@ -200,7 +224,7 @@ class PdfReaderViewModel @Inject constructor(
                     }
 
                     activeSession = session
-                    val restored = LocatorJson.decodeOrNull(book.lastLocatorJson) as? PdfLocator
+                    val restored = routeLocator ?: (LocatorJson.decodeOrNull(book.lastLocatorJson) as? PdfLocator)
                     val initialPage = (restored?.pageIndex ?: 0).coerceIn(0, session.metadata.pageCount - 1)
                     val initialSub = restored?.quoteSnippet
                         ?.takeIf { it.startsWith("col:") }
@@ -459,28 +483,55 @@ class PdfReaderViewModel @Inject constructor(
         viewModelScope.launch {
             when (val lookup = session.lookupWordAt(pageIndex, normX, normY, screenX, screenY)) {
                 is PdfWordLookupResult.DigitalHit -> {
-                    _uiState.update { it.copy(activeWordTap = lookup.event) }
+                    _uiState.update { it.copy(activeWordTap = lookup.event, pendingAreaNoteLocator = null) }
+                    studyCoordinator.lookupWord(lookup.event)
                 }
                 is PdfWordLookupResult.OcrHit -> {
-                    _uiState.update { it.copy(activeWordTap = lookup.event) }
+                    _uiState.update { it.copy(activeWordTap = lookup.event, pendingAreaNoteLocator = null) }
+                    studyCoordinator.lookupWord(lookup.event)
                 }
-                is PdfWordLookupResult.NeedsOcrFallback -> {
+                is PdfWordLookupResult.NeedsOcrFallback,
+                PdfWordLookupResult.NoHit,
+                -> {
                     _uiState.update {
                         it.copy(
                             activeWordTap = null,
-                            statusMessage = "此页为扫描版，M4 接入离线局部 OCR 后支持逐词查词",
+                            pendingAreaNoteLocator = PdfLocator(
+                                pageIndex = pageIndex,
+                                normX = normX.coerceIn(0f, 1f),
+                                normY = normY.coerceIn(0f, 1f),
+                            ),
                         )
                     }
-                }
-                PdfWordLookupResult.NoHit -> {
-                    _uiState.update { it.copy(activeWordTap = null) }
+                    studyCoordinator.dismissLookup()
                 }
             }
         }
     }
 
     fun dismissWordTap() {
-        _uiState.update { it.copy(activeWordTap = null) }
+        _uiState.update { it.copy(activeWordTap = null, pendingAreaNoteLocator = null) }
+        studyCoordinator.dismissLookup()
+    }
+
+    fun openPendingAreaNoteEditor() {
+        val loc = _uiState.value.pendingAreaNoteLocator ?: return
+        _uiState.update { it.copy(pendingAreaNoteLocator = null) }
+        studyCoordinator.openNewAnnotation(
+            excerpt = "第 ${loc.pageIndex + 1} 页 · 区域便签",
+            locator = loc,
+            type = AnnotationType.AREA_NOTE,
+        )
+    }
+
+    fun dismissPendingAreaNote() {
+        _uiState.update { it.copy(pendingAreaNoteLocator = null) }
+    }
+
+    fun jumpToNote(note: NoteAnnotation) {
+        val loc = note.locator as? PdfLocator ?: return
+        setSheet(null)
+        jumpToPage(loc.pageIndex, pushToJumpBack = true)
     }
 
     fun toggleHud() {

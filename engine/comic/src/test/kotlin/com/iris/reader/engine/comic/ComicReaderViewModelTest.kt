@@ -5,6 +5,7 @@ import com.iris.reader.core.datastore.BookReaderOverride
 import com.iris.reader.core.datastore.EffectiveComicReaderSettings
 import com.iris.reader.core.datastore.UserPreferences
 import com.iris.reader.core.datastore.UserPreferencesRepository
+import com.iris.reader.core.model.AnnotationType
 import com.iris.reader.core.model.Book
 import com.iris.reader.core.model.BookCategory
 import com.iris.reader.core.model.BookFormat
@@ -12,12 +13,16 @@ import com.iris.reader.core.model.ComicCanvasBackground
 import com.iris.reader.core.model.ComicLocator
 import com.iris.reader.core.model.ComicReadingMode
 import com.iris.reader.core.model.LocatorJson
+import com.iris.reader.core.model.NoteAnnotation
 import com.iris.reader.core.model.ScreenOrientationLock
+import com.iris.reader.core.model.WordTapEvent
+import com.iris.reader.core.ui.study.NoOpReaderStudyGateway
 import com.iris.reader.engine.comic.cache.ComicPageDiskCache
 import com.iris.reader.engine.comic.crop.NormalizedCropRect
 import com.iris.reader.engine.comic.image.ComicImageInspector
 import com.iris.reader.engine.comic.image.ComicPageInspection
 import com.iris.reader.engine.comic.interaction.ComicLongPressEvent
+import com.iris.reader.engine.comic.ocr.ComicPageOcrRecognizer
 import com.iris.reader.engine.comic.repository.OpenedComicSession
 import com.iris.reader.engine.comic.source.ComicArchiveReader
 import com.iris.reader.engine.comic.source.ComicPageDescriptor
@@ -293,6 +298,78 @@ class ComicReaderViewModelTest {
         assertEquals(1f, gateway.savedProgress!!, 0.001f)
         assertEquals(1, gateway.recordedSessionCount)
         assertEquals(15_000L, gateway.lastSessionDuration)
+        assertTrue(source.closed.get())
+    }
+
+    @Test
+    fun routeLocatorPinEditorRegionalOcrAndJumpToNoteWork() = runTest {
+        val cbz = createCbz(pageCount = 5)
+        val source = CloseTrackingPageSource(ComicArchiveReader.openZip(cbz))
+        val book = Book(
+            id = "comic-vm-3",
+            fileFingerprint = "fp-vm-3",
+            title = "OCR Comic",
+            format = BookFormat.CBZ,
+            category = BookCategory.COMIC,
+            sourceUri = cbz.toURI().toString(),
+            localCopyPath = cbz.absolutePath,
+            lastLocatorJson = LocatorJson.encode(ComicLocator(pageIndex = 0)),
+            addedAt = 1_000L,
+        )
+        val gateway = FakeComicReaderGateway(book, cbz, tempFolder.newFolder("vm_cache_3"), source)
+        val fakeOcr = object : ComicPageOcrRecognizer {
+            override suspend fun recognizeAtPin(
+                bookId: String,
+                pageIndex: Int,
+                cachedFile: File,
+                dimensions: ComicPageDimensions,
+                pinX: Float,
+                pinY: Float,
+            ): WordTapEvent = WordTapEvent(
+                bookId = bookId,
+                word = "ナルト",
+                sentenceContext = "ナルトの忍道",
+                locator = ComicLocator(pageIndex = pageIndex, pinX = pinX, pinY = pinY),
+            )
+        }
+        val routeJson = LocatorJson.encode(ComicLocator(pageIndex = 3, pinX = 0.25f, pinY = 0.5f))
+        val vm = ComicReaderViewModel(
+            savedStateHandle = SavedStateHandle(mapOf("bookId" to "comic-vm-3", "locator" to routeJson)),
+            gateway = gateway,
+            studyGateway = NoOpReaderStudyGateway,
+            ocrRecognizer = fakeOcr,
+        )
+
+        assertEquals(3, vm.uiState.value.currentPageIndex)
+
+        val pinEvent = ComicLongPressEvent(
+            pageIndex = 3,
+            locator = ComicLocator(pageIndex = 3, pinX = 0.3f, pinY = 0.4f),
+            screenX = 300f,
+            screenY = 400f,
+        )
+        vm.openPinAnnotationEditor(pinEvent)
+        assertEquals(AnnotationType.COMIC_PIN, vm.studyState.value.annotationEditor?.annotationType)
+
+        vm.runRegionalOcrAtPin(pinEvent)
+        assertFalse(vm.uiState.value.isRunningOcr)
+        assertEquals("ナルト", vm.studyState.value.lookupBubble?.word)
+
+        vm.jumpToNote(
+            NoteAnnotation(
+                id = "cn1",
+                bookId = "comic-vm-3",
+                locator = ComicLocator(pageIndex = 1, pinX = 0.2f, pinY = 0.2f),
+                highlightColorKey = "pink",
+                quoteText = "第 2 页图钉",
+                comment = "经典分镜",
+                type = AnnotationType.COMIC_PIN,
+                updatedAt = 1L,
+            ),
+        )
+        assertEquals(1, vm.uiState.value.currentPageIndex)
+
+        vm.closeSession()
         assertTrue(source.closed.get())
     }
 }

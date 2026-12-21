@@ -66,4 +66,66 @@ class PdfCoordinateMapperTest {
         val (tw, th) = PdfCoordinateMapper.computeRenderTargetSize(4000f, 3000f, full, pageAspectRatio = 0.75f, maxEdgePx = 2048)
         assertTrue(maxOf(tw, th) <= 2048)
     }
+
+    @Test
+    fun forwardMapsPointAndRectRoundTripAcrossModesAndZoom() {
+        val modes = listOf(
+            Triple(PdfViewportRect(0f, 0f, 1f, 1f), 1f, 0f), // ORIGINAL
+            Triple(PdfViewportRect(0.1f, 0.1f, 0.9f, 0.9f), 1.5f, 40f), // AUTO_CROP zoomed
+            Triple(PdfViewportRect(0.5f, 0.05f, 0.95f, 0.55f), 1.2f, -30f), // DUAL_COLUMN
+        )
+
+        for ((vp, zoom, panX) in modes) {
+            val targetX = (vp.left + vp.right) * 0.5f
+            val targetY = (vp.top + vp.bottom) * 0.5f
+            val pt = PdfCoordinateMapper.mapPagePointToScreen(
+                normX = targetX,
+                normY = targetY,
+                viewportWidth = 1000f,
+                viewportHeight = 1400f,
+                activeViewport = vp,
+                pageAspectRatio = 0.75f,
+                zoomScale = zoom,
+                panOffsetX = panX,
+                panOffsetY = 15f,
+            )
+            assertNotNull(pt)
+            val inv = PdfCoordinateMapper.mapScreenTapToPageNormalized(
+                tapX = pt!!.x,
+                tapY = pt.y,
+                viewportWidth = 1000f,
+                viewportHeight = 1400f,
+                activeViewport = vp,
+                pageAspectRatio = 0.75f,
+                zoomScale = zoom,
+                panOffsetX = panX,
+                panOffsetY = 15f,
+            )
+            assertNotNull(inv)
+            assertEquals(targetX, inv!!.normX, 0.002f)
+            assertEquals(targetY, inv.normY, 0.002f)
+        }
+
+        // Rect completely outside active dual-column viewport returns null
+        val dualRight = PdfViewportRect(0.5f, 0f, 1f, 1f)
+        assertNull(
+            PdfCoordinateMapper.mapPageRectToScreen(
+                pageRect = PdfViewportRect(0.1f, 0.1f, 0.3f, 0.2f),
+                viewportWidth = 800f,
+                viewportHeight = 1200f,
+                activeViewport = dualRight,
+                pageAspectRatio = 0.75f,
+            ),
+        )
+        // Partially overlapping rect clips cleanly into viewport
+        val clipped = PdfCoordinateMapper.mapPageRectToScreen(
+            pageRect = PdfViewportRect(0.3f, 0.2f, 0.7f, 0.4f),
+            viewportWidth = 800f,
+            viewportHeight = 1200f,
+            activeViewport = dualRight,
+            pageAspectRatio = 0.75f,
+        )
+        assertNotNull(clipped)
+        assertTrue(clipped!!.right > clipped.left && clipped.bottom > clipped.top)
+    }
 }

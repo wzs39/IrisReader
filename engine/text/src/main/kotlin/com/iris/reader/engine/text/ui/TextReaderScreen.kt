@@ -60,8 +60,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -73,8 +75,10 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.iris.reader.core.model.WordTapEvent
+import com.iris.reader.core.model.TextLocator
+import com.iris.reader.core.ui.components.AnnotationEditorSheet
 import com.iris.reader.core.ui.components.GlassHudSurface
+import com.iris.reader.core.ui.components.WordLookupBubble
 import com.iris.reader.core.ui.reader.LocalVolumeKeyRegistrar
 import com.iris.reader.core.ui.reader.PageTurnDirection
 import com.iris.reader.core.ui.reader.ReaderSystemEffect
@@ -102,6 +106,8 @@ fun TextReaderScreen(
     modifier: Modifier = Modifier,
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
+    val studyState by viewModel.studyState.collectAsStateWithLifecycle()
+    val clipboardManager = LocalClipboardManager.current
     val tokens = LocalIrisTokens.current
     val isEInkMode = LocalEInkMode.current
     val systemDark = isSystemInDarkTheme()
@@ -199,6 +205,11 @@ fun TextReaderScreen(
         snackbarHostState.showSnackbar(msg)
         viewModel.dismissStatusMessage()
     }
+    LaunchedEffect(studyState.toastMessage) {
+        val msg = studyState.toastMessage ?: return@LaunchedEffect
+        snackbarHostState.showSnackbar(msg)
+        viewModel.studyCoordinator.consumeToast()
+    }
 
     // Lightweight clock for bottom status line
     var clockText by remember { mutableStateOf(formatClock()) }
@@ -260,6 +271,11 @@ fun TextReaderScreen(
             else -> {
                 when (val content = state.chapterContent) {
                     is ChapterRenderContent.Txt -> {
+                        val chapterNotes = remember(studyState.bookNotes, content.chapterIndex) {
+                            studyState.bookNotes.filter {
+                                (it.locator as? TextLocator)?.chapterIndex == content.chapterIndex
+                            }
+                        }
                         TxtReaderCanvas(
                             bookId = state.book?.id.orEmpty(),
                             chapterIndex = content.chapterIndex,
@@ -285,6 +301,8 @@ fun TextReaderScreen(
                             onBrightnessChange = { viewModel.setBrightnessOverride(it) },
                             onWordTap = { event, _ -> viewModel.onWordTapped(event) },
                             singleTapWordLookup = state.singleTapWordLookup,
+                            chapterNotes = chapterNotes,
+                            onAnnotationTapped = viewModel.studyCoordinator::openEditAnnotation,
                         )
                     }
 
@@ -292,6 +310,11 @@ fun TextReaderScreen(
                         val customFontFileName = state.preferences.customFontPath
                             ?.substringAfterLast('/')
                             ?.substringAfterLast('\\')
+                        val chapterNotes = remember(studyState.bookNotes, content.chapterIndex) {
+                            studyState.bookNotes.filter {
+                                (it.locator as? TextLocator)?.chapterIndex == content.chapterIndex
+                            }
+                        }
                         EpubSandboxWebView(
                             bookId = state.book?.id.orEmpty(),
                             spineIndex = content.chapterIndex,
@@ -318,6 +341,9 @@ fun TextReaderScreen(
                             forceSmoothScroll = content.forceSmoothScroll,
                             allowExternalHttpsOnce = state.allowExternalHttpsOnce,
                             fragmentJumpNonce = state.fragmentJumpNonce,
+                            chapterNotes = chapterNotes,
+                            isDarkCanvas = canvasPalette.isDark,
+                            onAnnotationTapped = viewModel::openAnnotationById,
                         )
                     }
 
@@ -545,12 +571,38 @@ fun TextReaderScreen(
             }
         }
 
-        // WordTapEvent lightweight floating bubble (placeholder for M4 dictionary & notes)
-        state.activeWordTap?.let { event ->
-            WordTapPreviewBubble(
-                event = event,
-                onDismiss = viewModel::dismissWordTap,
-            )
+        // Real StarDict + ML Kit WordLookupBubble
+        studyState.lookupBubble?.let { bubbleState ->
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                        onClick = viewModel::dismissWordTap,
+                    )
+                    .padding(horizontal = 16.dp, vertical = 72.dp),
+                contentAlignment = Alignment.BottomCenter,
+            ) {
+                WordLookupBubble(
+                    state = bubbleState,
+                    onDismiss = viewModel::dismissWordTap,
+                    onToggleSaveVocab = viewModel.studyCoordinator::toggleSaveVocabulary,
+                    onTranslateSentence = viewModel.studyCoordinator::translateCurrentSentence,
+                    onDownloadLanguagePack = viewModel.studyCoordinator::downloadLanguagePack,
+                    onOpenAnnotationEditor = {
+                        viewModel.studyCoordinator.openAnnotationFromCurrentLookup()
+                    },
+                    onCopyWord = {
+                        clipboardManager.setText(AnnotatedString(bubbleState.word))
+                    },
+                    modifier = Modifier.clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                        onClick = {},
+                    ),
+                )
+            }
         }
 
         SnackbarHost(
@@ -574,6 +626,8 @@ fun TextReaderScreen(
                     entries = state.openedBook?.tocEntries.orEmpty(),
                     currentChapterIndex = state.currentChapterIndex,
                     onSelect = viewModel::jumpFromToc,
+                    notes = studyState.bookNotes,
+                    onSelectNote = viewModel::jumpToNote,
                 )
 
                 ReaderSheet.THEME -> ThemeSheetContent(
@@ -628,6 +682,18 @@ fun TextReaderScreen(
             }
         }
     }
+
+    studyState.annotationEditor?.let { editor ->
+        AnnotationEditorSheet(
+            excerpt = editor.excerpt,
+            initialColorIndex = editor.colorIndex,
+            initialNoteContent = editor.noteContent,
+            isEditingExisting = editor.editingNote != null,
+            onSave = viewModel.studyCoordinator::saveAnnotation,
+            onDelete = if (editor.editingNote != null) viewModel.studyCoordinator::deleteEditingAnnotation else null,
+            onDismiss = viewModel.studyCoordinator::dismissAnnotationEditor,
+        )
+    }
 }
 
 @Composable
@@ -655,61 +721,6 @@ private fun HudToolButton(
             style = MaterialTheme.typography.labelSmall,
             color = tokens.textSecondary,
         )
-    }
-}
-
-@Composable
-private fun WordTapPreviewBubble(
-    event: WordTapEvent,
-    onDismiss: () -> Unit,
-) {
-    val tokens = LocalIrisTokens.current
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .clickable(
-                interactionSource = remember { MutableInteractionSource() },
-                indication = null,
-                onClick = onDismiss,
-            )
-            .padding(horizontal = 24.dp, vertical = 72.dp),
-        contentAlignment = Alignment.Center,
-    ) {
-        GlassHudSurface(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clickable(
-                    interactionSource = remember { MutableInteractionSource() },
-                    indication = null,
-                    onClick = {},
-                ),
-            shape = RoundedCornerShape(tokens.radii.noteBubble),
-        ) {
-            Column(
-                modifier = Modifier.padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                Text(
-                    text = event.word,
-                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                    color = tokens.textPrimary,
-                )
-                if (event.sentenceContext.isNotBlank()) {
-                    Text(
-                        text = event.sentenceContext,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = tokens.textSecondary,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
-                Text(
-                    text = "M4 将接入离线词典与笔记",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = tokens.accent,
-                )
-            }
-        }
     }
 }
 

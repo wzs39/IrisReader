@@ -1,6 +1,7 @@
 package com.iris.reader.engine.pdf.ui
 
 import android.graphics.Bitmap
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -33,11 +34,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.ColorMatrix
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
@@ -48,16 +52,20 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
+import com.iris.reader.core.model.NoteAnnotation
 import com.iris.reader.core.model.PdfColorFilterMode
+import com.iris.reader.core.model.PdfLocator
 import com.iris.reader.core.ui.reader.ReadingGestureZone
 import com.iris.reader.core.ui.reader.TapZone
 import com.iris.reader.core.ui.theme.LocalEInkMode
+import com.iris.reader.core.ui.theme.LocalIrisTokens
 import com.iris.reader.engine.pdf.filter.PdfColorFilterSpec
 import com.iris.reader.engine.pdf.interaction.PdfCoordinateMapper
 import com.iris.reader.engine.pdf.model.PdfViewportRect
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlin.math.abs
+import kotlin.math.hypot
 
 @Composable
 fun PdfReaderCanvas(
@@ -78,9 +86,13 @@ fun PdfReaderCanvas(
     onBrightnessChanged: (Float) -> Unit,
     onWordCoordinateTap: (pageIndex: Int, normX: Float, normY: Float, screenX: Float, screenY: Float) -> Unit,
     modifier: Modifier = Modifier,
+    pageNotes: List<NoteAnnotation> = emptyList(),
+    onAnnotationTapped: (NoteAnnotation) -> Unit = {},
 ) {
+    val tokens = LocalIrisTokens.current
     val isEInkMode = LocalEInkMode.current
     val density = LocalDensity.current.density
+    val pinHitRadiusPx = 24f * density
 
     var viewportSize by remember { mutableStateOf(IntSize.Zero) }
     var currentBitmap by remember { mutableStateOf<Bitmap?>(null) }
@@ -105,6 +117,8 @@ fun PdfReaderCanvas(
     val latestOnToggleHud by rememberUpdatedState(onToggleHud)
     val latestOnBrightness by rememberUpdatedState(onBrightnessChanged)
     val latestOnWordTap by rememberUpdatedState(onWordCoordinateTap)
+    val latestPageNotes by rememberUpdatedState(pageNotes)
+    val latestOnAnnotationTap by rememberUpdatedState(onAnnotationTapped)
 
     val canvasBackdrop = remember(colorFilterMode, isEInkMode) {
         when {
@@ -278,6 +292,46 @@ fun PdfReaderCanvas(
                         dispatchWordLookup(offset)
                     },
                     onTap = { offset ->
+                        // Check annotation overlays first so users can tap highlights/pins cleanly.
+                        val vw = viewportSize.width.toFloat()
+                        val vh = viewportSize.height.toFloat()
+                        for (note in latestPageNotes) {
+                            val loc = note.locator as? PdfLocator ?: continue
+                            if (loc.pageIndex != latestPageIndex) continue
+                            if (loc.normW > 0f && loc.normH > 0f) {
+                                val rect = PdfCoordinateMapper.mapPageRectToScreen(
+                                    pageRect = PdfViewportRect(loc.normX, loc.normY, loc.normX + loc.normW, loc.normY + loc.normH),
+                                    viewportWidth = vw,
+                                    viewportHeight = vh,
+                                    activeViewport = latestViewport,
+                                    pageAspectRatio = latestPageAspect,
+                                    zoomScale = zoomScale,
+                                    panOffsetX = panOffset.x,
+                                    panOffsetY = panOffset.y,
+                                )
+                                if (rect != null && rect.contains(offset.x, offset.y)) {
+                                    latestOnAnnotationTap(note)
+                                    return@detectTapGestures
+                                }
+                            } else {
+                                val pt = PdfCoordinateMapper.mapPagePointToScreen(
+                                    normX = loc.normX,
+                                    normY = loc.normY,
+                                    viewportWidth = vw,
+                                    viewportHeight = vh,
+                                    activeViewport = latestViewport,
+                                    pageAspectRatio = latestPageAspect,
+                                    zoomScale = zoomScale,
+                                    panOffsetX = panOffset.x,
+                                    panOffsetY = panOffset.y,
+                                )
+                                if (pt != null && hypot(offset.x - pt.x, offset.y - pt.y) <= pinHitRadiusPx) {
+                                    latestOnAnnotationTap(note)
+                                    return@detectTapGestures
+                                }
+                            }
+                        }
+
                         if (latestSingleTapLookup) {
                             val mapped = PdfCoordinateMapper.mapScreenTapToPageNormalized(
                                 tapX = offset.x,
@@ -356,6 +410,77 @@ fun PdfReaderCanvas(
                     strokeWidth = 2.5.dp,
                     color = Color.White.copy(alpha = 0.6f),
                 )
+            }
+
+            if (pageNotes.isNotEmpty() && viewportSize.width > 0 && viewportSize.height > 0) {
+                val isDarkFilter = colorFilterMode == PdfColorFilterMode.NIGHT_SOFT_INVERT
+                Canvas(modifier = Modifier.fillMaxSize()) {
+                    val vw = size.width
+                    val vh = size.height
+                    for (note in pageNotes) {
+                        val loc = note.locator as? PdfLocator ?: continue
+                        if (loc.pageIndex != pageIndex) continue
+                        val baseColor = tokens.highlightFor(note.highlightColorKey, darkCanvas = isDarkFilter)
+                        if (loc.normW > 0f && loc.normH > 0f) {
+                            val rect = PdfCoordinateMapper.mapPageRectToScreen(
+                                pageRect = PdfViewportRect(
+                                    loc.normX,
+                                    loc.normY,
+                                    (loc.normX + loc.normW).coerceAtMost(1f),
+                                    (loc.normY + loc.normH).coerceAtMost(1f),
+                                ),
+                                viewportWidth = vw,
+                                viewportHeight = vh,
+                                activeViewport = activeViewport,
+                                pageAspectRatio = pageAspectRatio,
+                                zoomScale = zoomScale,
+                                panOffsetX = panOffset.x,
+                                panOffsetY = panOffset.y,
+                            ) ?: continue
+                            val rw = (rect.right - rect.left).coerceAtLeast(1f)
+                            val rh = (rect.bottom - rect.top).coerceAtLeast(1f)
+                            drawRoundRect(
+                                color = if (isEInkMode) Color.Black.copy(alpha = 0.08f) else baseColor.copy(alpha = 0.36f),
+                                topLeft = Offset(rect.left, rect.top),
+                                size = Size(rw, rh),
+                                cornerRadius = CornerRadius(4.dp.toPx(), 4.dp.toPx()),
+                            )
+                            if (isEInkMode) {
+                                drawRoundRect(
+                                    color = Color.Black,
+                                    topLeft = Offset(rect.left, rect.top),
+                                    size = Size(rw, rh),
+                                    cornerRadius = CornerRadius(4.dp.toPx(), 4.dp.toPx()),
+                                    style = Stroke(width = 1.5.dp.toPx()),
+                                )
+                            }
+                        } else {
+                            val pt = PdfCoordinateMapper.mapPagePointToScreen(
+                                normX = loc.normX,
+                                normY = loc.normY,
+                                viewportWidth = vw,
+                                viewportHeight = vh,
+                                activeViewport = activeViewport,
+                                pageAspectRatio = pageAspectRatio,
+                                zoomScale = zoomScale,
+                                panOffsetX = panOffset.x,
+                                panOffsetY = panOffset.y,
+                            ) ?: continue
+                            val r = 9.dp.toPx()
+                            drawCircle(
+                                color = if (isEInkMode) Color.White else baseColor,
+                                radius = r,
+                                center = Offset(pt.x, pt.y),
+                            )
+                            drawCircle(
+                                color = if (isEInkMode) Color.Black else Color.White,
+                                radius = r,
+                                center = Offset(pt.x, pt.y),
+                                style = Stroke(width = 2.dp.toPx()),
+                            )
+                        }
+                    }
+                }
             }
         }
     }

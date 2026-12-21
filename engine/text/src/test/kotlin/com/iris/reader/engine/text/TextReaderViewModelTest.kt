@@ -6,13 +6,16 @@ import com.iris.reader.core.datastore.BookReaderOverride
 import com.iris.reader.core.datastore.EffectiveBookReaderSettings
 import com.iris.reader.core.datastore.UserPreferences
 import com.iris.reader.core.datastore.UserPreferencesRepository
+import com.iris.reader.core.model.AnnotationType
 import com.iris.reader.core.model.Book
 import com.iris.reader.core.model.BookCategory
 import com.iris.reader.core.model.BookFormat
 import com.iris.reader.core.model.ImportedFont
 import com.iris.reader.core.model.LocatorJson
+import com.iris.reader.core.model.NoteAnnotation
 import com.iris.reader.core.model.ScreenOrientationLock
 import com.iris.reader.core.model.TextLocator
+import com.iris.reader.core.model.WordTapEvent
 import com.iris.reader.engine.text.epub.EpubRenderStyle
 import com.iris.reader.engine.text.epub.EpubResource
 import com.iris.reader.engine.text.repository.BookTocEntry
@@ -177,7 +180,7 @@ class TextReaderViewModelTest {
     @Test
     fun restoresSavedLocatorOnOpen() = runTest(testDispatcher) {
         val gateway = FakeTextReaderGateway(sampleBook())
-        val vm = TextReaderViewModel(SavedStateHandle(mapOf("bookId" to "book-1")), gateway) { 10_000L }
+        val vm = TextReaderViewModel(SavedStateHandle(mapOf("bookId" to "book-1")), gateway, clockMillis = { 10_000L })
         advanceUntilIdle()
 
         val state = vm.uiState.value
@@ -189,7 +192,7 @@ class TextReaderViewModelTest {
     @Test
     fun tocAndSearchJumpsPushToJumpBackStackAndRestorePosition() = runTest(testDispatcher) {
         val gateway = FakeTextReaderGateway(sampleBook())
-        val vm = TextReaderViewModel(SavedStateHandle(mapOf("bookId" to "book-1")), gateway) { 10_000L }
+        val vm = TextReaderViewModel(SavedStateHandle(mapOf("bookId" to "book-1")), gateway, clockMillis = { 10_000L })
         advanceUntilIdle()
 
         vm.jumpFromToc(BookTocEntry(chapterIndex = 2, title = "第三章"))
@@ -218,7 +221,7 @@ class TextReaderViewModelTest {
     fun bookOverridesAndResetWorkAndFlushPersistsSession() = runTest(testDispatcher) {
         var now = 10_000L
         val gateway = FakeTextReaderGateway(sampleBook())
-        val vm = TextReaderViewModel(SavedStateHandle(mapOf("bookId" to "book-1")), gateway) { now }
+        val vm = TextReaderViewModel(SavedStateHandle(mapOf("bookId" to "book-1")), gateway, clockMillis = { now })
         advanceUntilIdle()
 
         vm.setManualCharset("GB18030")
@@ -247,5 +250,47 @@ class TextReaderViewModelTest {
         assertEquals(10_000L, gateway.recordedSessions.first().first)
         assertEquals(25_000L, gateway.recordedSessions.first().second)
         assertEquals(1, gateway.lastSavedLocator?.chapterIndex)
+    }
+
+    @Test
+    fun routeLocatorOverridesSavedPositionAndStudyAnnotationJumpWorks() = runTest(testDispatcher) {
+        val gateway = FakeTextReaderGateway(sampleBook())
+        val routeJson = LocatorJson.encode(TextLocator(chapterIndex = 2, charOffset = 18))
+        val vm = TextReaderViewModel(
+            savedStateHandle = SavedStateHandle(mapOf("bookId" to "book-1", "locator" to routeJson)),
+            gateway = gateway,
+            clockMillis = { 10_000L },
+        )
+        advanceUntilIdle()
+
+        assertEquals(2, vm.uiState.value.currentChapterIndex)
+        assertEquals(18, vm.uiState.value.currentCharOffset)
+
+        val tap = WordTapEvent(
+            bookId = "book-1",
+            word = "正文",
+            sentenceContext = "第3章正文内容。",
+            locator = TextLocator(chapterIndex = 2, charOffset = 3),
+        )
+        vm.onWordTapped(tap)
+        advanceUntilIdle()
+        assertEquals("正文", vm.studyState.value.lookupBubble?.word)
+
+        vm.jumpToNote(
+            NoteAnnotation(
+                id = "n1",
+                bookId = "book-1",
+                locator = TextLocator(chapterIndex = 0, charOffset = 4),
+                highlightColorKey = "yellow",
+                quoteText = "第1章正文",
+                comment = "",
+                type = AnnotationType.INLINE_HIGHLIGHT,
+                updatedAt = 1L,
+            ),
+        )
+        advanceUntilIdle()
+        assertEquals(0, vm.uiState.value.currentChapterIndex)
+        assertEquals(4, vm.uiState.value.currentCharOffset)
+        assertTrue(vm.uiState.value.canJumpBack)
     }
 }
